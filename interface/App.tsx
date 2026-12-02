@@ -1,7 +1,7 @@
-import EntryStage from '@stages/entry/EntryStage'
+import { ExplorationStage } from '../stages/exploration/ExplorationStage';
 
-function App() {
-  return <EntryStage />
+export function App() {
+  return <ExplorationStage />;
 }
 
-export default App
+export default App;

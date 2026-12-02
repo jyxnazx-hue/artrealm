@@ -1,0 +1,178 @@
+export type ArrangementMode = 'chronology' | 'subject' | 'artist' | 'palette';
+
+export interface ImpressionistWork {
+  id: string;
+  title: string;
+  artist: string;
+  year: number;
+  bayId: string;
+  bayLabel: string;
+  subject: 'Water & Rivers' | 'Gardens & Fields' | 'Modern Paris' | 'Figures in Light';
+  paletteFamily: 'Cool Mist' | 'Sunlit Ochre' | 'Warm Rose' | 'Verdant Green';
+  yDepth: 1 | 2 | 3 | 4 | 5; // 1: Spare, 2: Hushed, 3: Balanced, 4: Vibrant, 5: Orchestrated
+  aspectRatio: number; // width / height
+  hook: string;
+  wallPigments: [string, string]; // Two low-chroma tones sampled for the Three.js wall
+  placeholderTone: string;
+}
+
+export const Y_DEPTH_LABELS: Record<1 | 2 | 3 | 4 | 5, string> = {
+  1: 'Spare',
+  2: 'Hushed',
+  3: 'Balanced',
+  4: 'Vibrant',
+  5: 'Orchestrated',
+};
+
+export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
+  {
+    id: 'imp-01',
+    title: 'Impression, Sunrise',
+    artist: 'Claude Monet',
+    year: 1872,
+    bayId: '1872-73',
+    bayLabel: '1872–73',
+    subject: 'Water & Rivers',
+    paletteFamily: 'Cool Mist',
+    yDepth: 2,
+    aspectRatio: 1.31,
+    hook: 'A pale orange sun dissolves the industrial harbor of Le Havre into morning mist.',
+    wallPigments: ['#8FA3AD', '#D69A72'],
+    placeholderTone: '#8C9FA8',
+  },
+  {
+    id: 'imp-02',
+    title: 'The Boat Studio',
+    artist: 'Claude Monet',
+    year: 1874,
+    bayId: '1874-76',
+    bayLabel: '1874–76',
+    subject: 'Water & Rivers',
+    paletteFamily: 'Verdant Green',
+    yDepth: 2,
+    aspectRatio: 1.24,
+    hook: 'Painted from a floating studio moored along the quiet banks of Argenteuil.',
+    wallPigments: ['#7E9689', '#C8BEA8'],
+    placeholderTone: '#7B9486',
+  },
+  {
+    id: 'imp-03',
+    title: 'The Seine at Port-Marly',
+    artist: 'Alfred Sisley',
+    year: 1875,
+    bayId: '1874-76',
+    bayLabel: '1874–76',
+    subject: 'Water & Rivers',
+    paletteFamily: 'Cool Mist',
+    yDepth: 2,
+    aspectRatio: 1.36,
+    hook: 'Still river water mirrors a wide, silvery sky broken only by a low horizon.',
+    wallPigments: ['#96A8B3', '#C9C1B0'],
+    placeholderTone: '#91A3AE',
+  },
+  {
+    id: 'imp-04',
+    title: 'The Bridge at Argenteuil',
+    artist: 'Claude Monet',
+    year: 1874,
+    bayId: '1874-76',
+    bayLabel: '1874–76',
+    subject: 'Water & Rivers',
+    paletteFamily: 'Cool Mist',
+    yDepth: 3,
+    aspectRatio: 1.33,
+    hook: 'Crisp white sails cut across cobalt ripples beneath newly built iron spans.',
+    wallPigments: ['#7393B3', '#D4CBB8'],
+    placeholderTone: '#7090B0',
+  },
+  {
+    id: 'imp-05',
+    title: 'Bal du moulin de la Galette',
+    artist: 'Pierre-Auguste Renoir',
+    year: 1876,
+    bayId: '1874-76',
+    bayLabel: '1874–76',
+    subject: 'Figures in Light',
+    paletteFamily: 'Sunlit Ochre',
+    yDepth: 5,
+    aspectRatio: 1.34,
+    hook: 'Dappled afternoon sunlight filters through acacia trees onto a lively Montmartre crowd.',
+    wallPigments: ['#6C7B95', '#D6B67C'],
+    placeholderTone: '#7A8396',
+  },
+  {
+    id: 'imp-06',
+    title: 'The Saint-Lazare Station',
+    artist: 'Claude Monet',
+    year: 1877,
+    bayId: '1877-79',
+    bayLabel: '1877–79',
+    subject: 'Modern Paris',
+    paletteFamily: 'Cool Mist',
+    yDepth: 4,
+    aspectRatio: 1.38,
+    hook: 'Billowing locomotive steam catches cold blue daylight beneath an iron-and-glass roof.',
+    wallPigments: ['#8996A4', '#C4BEB4'],
+    placeholderTone: '#8793A1',
+  },
+  {
+    id: 'imp-07',
+    title: 'Paris Street; Rainy Day',
+    artist: 'Gustave Caillebotte',
+    year: 1877,
+    bayId: '1877-79',
+    bayLabel: '1877–79',
+    subject: 'Modern Paris',
+    paletteFamily: 'Cool Mist',
+    yDepth: 3,
+    aspectRatio: 1.30,
+    hook: 'Wet cobblestones reflect Haussmann facades in cool pearl-grey stillness.',
+    wallPigments: ['#8E9599', '#C7BFB2'],
+    placeholderTone: '#8C9296',
+  },
+  {
+    id: 'imp-08',
+    title: 'The Cliff Walk at Pourville',
+    artist: 'Claude Monet',
+    year: 1882,
+    bayId: '1880-86',
+    bayLabel: '1880–86',
+    subject: 'Gardens & Fields',
+    paletteFamily: 'Verdant Green',
+    yDepth: 3,
+    aspectRatio: 1.25,
+    hook: 'Sea wind sweeps coastal grasses toward a high Normandy horizon.',
+    wallPigments: ['#8BA396', '#9EB4C2'],
+    placeholderTone: '#88A094',
+  },
+  {
+    id: 'imp-09',
+    title: 'Morning Haze at Éragny',
+    artist: 'Camille Pissarro',
+    year: 1885,
+    bayId: '1880-86',
+    bayLabel: '1880–86',
+    subject: 'Gardens & Fields',
+    paletteFamily: 'Warm Rose',
+    yDepth: 1,
+    aspectRatio: 1.28,
+    hook: 'Soft rose-tinted dawn dissolves distant poplars into quiet atmospheric breath.',
+    wallPigments: ['#C8A89E', '#B8C2B6'],
+    placeholderTone: '#C2A399'},  
+    {
+    id: 'imp-10',
+    title: 'Rouen Cathedral, Façade (Morning Effect)',
+    artist: 'Claude Monet',
+    year: 1894,
+    bayId: '1890-96',
+    bayLabel: '1890–96',
+    subject: 'Modern Paris',
+    paletteFamily: 'Sunlit Ochre',
+    yDepth: 3,
+    aspectRatio: 1.17,
+    hook: 'The Gothic portal dissolves into vibrating orange and lavender heat.',
+    wallPigments: ['#BE7E54', '#DED5C2'],
+    placeholderTone: '#BE885D',
+  },
+
+];
