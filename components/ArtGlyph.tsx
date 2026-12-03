@@ -6,7 +6,10 @@ export type GlyphName =
   | 'chevron-down'
   | 'search'
   | 'pin-target'
-  | 'close';
+  | 'close'
+  | 'lock-open'
+  | 'lock-closed'
+  | 'sliders';
 
 interface ArtGlyphProps {
   name: GlyphName;
@@ -70,6 +73,29 @@ export const ArtGlyph: React.FC<ArtGlyphProps> = ({
       return (
         <svg {...common}>
           <path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" />
+        </svg>
+      );
+    case 'lock-open':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="7.25" width="9" height="6.25" rx="1.2" />
+          <path d="M5.5 7.25V5a2.5 2.5 0 0 1 4.7-1.2" />
+        </svg>
+      );
+    case 'lock-closed':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="7.25" width="9" height="6.25" rx="1.2" />
+          <path d="M5.5 7.25V5a2.5 2.5 0 0 1 5 0v2.25" />
+        </svg>
+      );
+    case 'sliders':
+      return (
+        <svg {...common}>
+          <path d="M3 4.5H13M3 8H13M3 11.5H13" />
+          <circle cx="6" cy="4.5" r="1.2" fill="currentColor" />
+          <circle cx="10.5" cy="8" r="1.2" fill="currentColor" />
+          <circle cx="7" cy="11.5" r="1.2" fill="currentColor" />
         </svg>
       );
   }

@@ -1,435 +1,275 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArtGlyph } from '../../components/ArtGlyph';
-import { ImpressionistWallCanvas } from '../../components/ImpressionistWallCanvas';
-import {
-  type ArrangementMode,
-  IMPRESSIONISM_WORKS,
-  type ImpressionistWork,
-  Y_DEPTH_LABELS,
-} from './impressionismData';
+import { CurvedWallScene } from '../../components/CurvedWallScene';
+import { IMPRESSIONISM_WORKS, type ImpressionistWork } from './impressionismData';
 import './exploration.css';
 
+type GalleryStatus = 'ready' | 'loading' | 'empty' | 'error';
+
 interface ExplorationStageProps {
-  onBackToVestibule?: () => void;
   onSelectArtwork?: (work: ImpressionistWork) => void;
 }
 
-const BAYS = [
-  { id: '1872-73', label: '1872–73' },
-  { id: '1874-76', label: '1874–76' },
-  { id: '1877-79', label: '1877–79' },
-  { id: '1880-86', label: '1880–86' },
-];
-
 export const ExplorationStage: React.FC<ExplorationStageProps> = ({
-  onBackToVestibule,
   onSelectArtwork,
 }) => {
-  const [arrangeBy, setArrangeBy] = useState<ArrangementMode>('chronology');
-  const [pinnedBayId, setPinnedBayId] = useState<string | null>(null);
-  const [yDepth, setYDepth] = useState<1 | 2 | 3 | 4 | 5>(2); // Default: Hushed · 2
-  const [isLockedXY, setIsLockedXY] = useState(false);
-  const [pageIndex, setPageIndex] = useState(0);
-  const [savedIds, setSavedIds] = useState<string[]>(['imp-01', 'imp-02', 'imp-03']);
-  const [inquiryOpen, setInquiryOpen] = useState(false);
-  const [inquiryQuery, setInquiryQuery] = useState('');
+  const [centerIndex, setCenterIndex] = useState(1);
+  const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
+  const [status, setStatus] = useState<GalleryStatus>('ready');
+  const [reducedMotion, setReducedMotion] = useState(false);
 
-  // Order and optionally filter works by pinned bay
-  const arrangedWorks = useMemo(() => {
-    const base = pinnedBayId
-      ? IMPRESSIONISM_WORKS.filter((w) => w.bayId === pinnedBayId)
-      : [...IMPRESSIONISM_WORKS];
+  // Detect OS prefers-reduced-motion
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setReducedMotion(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
 
-    return base.sort((a, b) => {
-      if (arrangeBy === 'chronology') return a.year - b.year;
-      if (arrangeBy === 'artist') return a.artist.localeCompare(b.artist);
-      if (arrangeBy === 'subject') return a.subject.localeCompare(b.subject);
-      return a.paletteFamily.localeCompare(b.paletteFamily);
-    });
-  }, [arrangeBy, pinnedBayId]);
-
-  const PAGE_SIZE = 3;
-  const totalPages = Math.max(1, Math.ceil(arrangedWorks.length / PAGE_SIZE));
-  const safePage = Math.min(pageIndex, totalPages - 1);
-  const visibleWorks = arrangedWorks.slice(
-    safePage * PAGE_SIZE,
-    safePage * PAGE_SIZE + PAGE_SIZE
-  );
-
-  // Sample 2 dominant low-chroma tones from active wall works for Three.js plaster tinting
-  const [wallPigmentA, wallPigmentB] = useMemo(() => {
-    const lead = visibleWorks[0] ?? IMPRESSIONISM_WORKS[0];
-    const second = visibleWorks[1] ?? lead;
-    return [lead.wallPigments[0], second.wallPigments[1]];
-  }, [visibleWorks]);
-
-  // Count works matching current Y-depth on the active wall
-  const matchingYCount = visibleWorks.filter((w) => w.yDepth === yDepth).length;
-
-  // Dynamic Exhibition Cornice string
-  const corniceText = useMemo(() => {
-    const years = visibleWorks.map((w) => w.year);
-    const span =
-      years.length > 0
-        ? `${Math.min(...years)} – ${Math.max(...years)}`
-        : '1872 – 1886';
-    return `IMPRESSIONISM · ${arrangeBy.toUpperCase()} · ${span}`;
-  }, [arrangeBy, visibleWorks]);
-
-  // Computed curatorial wall text (appears when X+Y locked or a bay is pinned)
-  const wallObservation = useMemo(() => {
-    if (!isLockedXY && !pinnedBayId) return null;
-    const count = visibleWorks.length;
-    const register = Y_DEPTH_LABELS[yDepth].toLowerCase();
-    return {
-      text: `“${count} works hung in ${arrangeBy} sequence share a ${register} atmospheric register.”`,
-      sourceNote: `(based on ${count} works)`,
+  // Keyboard navigation
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (status !== 'ready') return;
+      if (e.key === 'ArrowLeft') setCenterIndex((i) => Math.max(0, i - 1));
+      if (e.key === 'ArrowRight')
+        setCenterIndex((i) => Math.min(IMPRESSIONISM_WORKS.length - 1, i + 1));
     };
-  }, [isLockedXY, pinnedBayId, visibleWorks.length, yDepth, arrangeBy]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [status]);
 
-  const toggleSave = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation();
-    setSavedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+  // Visible window of up to 5 works so edge wings curve smoothly into view
+  const slots = useMemo(() => {
+    const offsets = [-2, -1, 0, 1, 2];
+    return offsets
+      .map((offset) => {
+        const idx = centerIndex + offset;
+        const work = IMPRESSIONISM_WORKS[idx];
+        return work ? { work, offset, index: idx } : null;
+      })
+      .filter((item): item is { work: ImpressionistWork; offset: number; index: number } => item !== null);
+  }, [centerIndex]);
+
+  const activeWork =
+    (hoveredSlot !== null && slots.find((s) => s.offset + 1 === hoveredSlot)?.work) ||
+    IMPRESSIONISM_WORKS[centerIndex] ||
+    IMPRESSIONISM_WORKS[0];
+
+  // Compute curved carousel 3D transform (square-on at center, bending 10–12° toward screen edges)
+  const getCarouselTransform = (offset: number) => {
+    if (reducedMotion) {
+      const flatX = offset * 340;
+      const scale = offset === 0 ? 1 : 0.86;
+      return `translate3d(${flatX}px, 0px, 0px) scale(${scale})`;
+    }
+
+    if (offset === 0) {
+      return 'translate3d(0px, -6px, 0px) rotateY(0deg) scale(1)';
+    }
+    const sign = Math.sign(offset);
+    const abs = Math.abs(offset);
+    // Curve inward along the edges like Image 2
+    const x = sign * (abs === 1 ? 355 : 640);
+    const z = abs === 1 ? -55 : -165;
+    const rotateY = -sign * (abs === 1 ? 10 : 18);
+    const scale = abs === 1 ? 0.86 : 0.72;
+    return `translate3d(${x}px, 4px, ${z}px) rotateY(${rotateY}deg) scale(${scale})`;
   };
 
   return (
-    <main className="stage04-viewport">
-      {/* Computer-Generated Three.js Impressionist Plaster & Pigment Atmosphere */}
-      <ImpressionistWallCanvas
-        pigmentA={wallPigmentA}
-        pigmentB={wallPigmentB}
-        panOffset={safePage}
+    <main className="stage04-shell">
+      {/* Three.js Curved Wall with Visible Rococo Relief & Hover Light Pool */}
+      <CurvedWallScene
+        hoveredIndex={hoveredSlot}
+        activeShiftIndex={centerIndex}
+        tintHex={activeWork.wallPigments[0]}
+        reducedMotion={reducedMotion}
       />
 
-      {/* 1. TOP BAR (56px) */}
-      <header className="stage04-topbar">
-        <button
-          type="button"
-          className="stage04-back-btn"
-          onClick={onBackToVestibule}
-        >
-          <ArtGlyph name="chevron-left" size={13} />
-          <span>Vestibule</span>
-        </button>
+      {/* Top Chrome (<= 80% opacity at rest, solid text cards) */}
+      <header className="stage04-top stage04-chrome">
+        <div className="stage04-solid-pill">
+          Curved Gallery Wall · Rococo Relief & Light Study
+        </div>
 
-        <div className="stage04-cornice">{corniceText}</div>
-
-        <div className="stage04-top-actions">
-          <button
-            type="button"
-            className="stage04-icon-trigger"
-            onClick={() => setInquiryOpen((v) => !v)}
-            aria-label="Open inquiry strip"
-          >
-            <ArtGlyph name="search" size={14} />
-          </button>
-          <button type="button" className="stage04-icon-trigger">
-            <span>Saved ({savedIds.length})</span>
-          </button>
+        {/* State Preview Switcher so all 8 states can be verified */}
+        <div className="stage04-state-strip" role="group" aria-label="Preview states">
+          {(['ready', 'loading', 'empty', 'error'] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              className={`stage04-mini-btn ${status === s ? 'is-active' : ''}`}
+              onClick={() => setStatus(s)}
+            >
+              {s[0].toUpperCase() + s.slice(1)}
+            </button>
+          ))}
         </div>
       </header>
 
-      {/* Expandable Single-Line Parchment Inquiry Strip */}
-      {inquiryOpen && (
-        <div className="stage04-inquiry-strip">
-          <input
-            type="text"
-            className="stage04-inquiry-input"
-            placeholder="quiet morning mist along the Seine..."
-            value={inquiryQuery}
-            onChange={(e) => setInquiryQuery(e.target.value)}
-            autoFocus
-          />
-          <div className="stage04-inquiry-chips">
-            {['morning mist', 'Seine bridges', 'dappled sun'].map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                className="stage04-chip"
-                onClick={() => setInquiryQuery(chip)}
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="stage04-page-btn"
-            onClick={() => {
-              setInquiryQuery('');
-              setInquiryOpen(false);
-            }}
-            aria-label="Close inquiry"
-          >
-            <ArtGlyph name="close" size={13} />
-          </button>
-        </div>
-      )}
-
-      {/* 2. MIDDLE ZONE — THE GALLERY WALL (724px) */}
-      <section className="stage04-wall" aria-label="Exhibition Gallery Wall">
-        {wallObservation && (
-          <div className="stage04-wall-note">
-            {wallObservation.text}
-            <span>{wallObservation.sourceNote}</span>
+      {/* Center Curved Carousel Stage */}
+      <section className="stage04-carousel-stage" aria-label="Curved Artwork Carousel">
+        {status === 'loading' && (
+          <div className="stage04-status-card" role="status">
+            <div className="stage04-label-title">Preparing gallery plaster & works…</div>
+            <div className="stage04-label-meta">Aligning eye-level lighting</div>
           </div>
         )}
 
-        {/* 145cm Eye-Level Centerline Hang */}
-        <div className="stage04-hang-row">
-          {visibleWorks.map((work, idx) => {
-            const isDimmedByY = work.yDepth !== yDepth;
-            const isSaved = savedIds.includes(work.id);
-            const baseHeight = idx === 1 ? 268 : 238;
-            const width = Math.round(baseHeight * work.aspectRatio);
-
-            return (
-              <article
-                key={work.id}
-                className={`stage04-work-unit ${isDimmedByY ? 'is-dimmed' : ''}`}
-                onClick={() => onSelectArtwork?.(work)}
-              >
-                <div
-                  className="stage04-placeholder-canvas"
-                  style={{
-                    width: `${width}px`,
-                    height: `${baseHeight}px`,
-                    backgroundColor: work.placeholderTone,
-                  }}
-                >
-                  <div className="stage04-placeholder-meta">
-                    <span>Artwork 0{idx + 1}</span>
-                    <button
-                      type="button"
-                      className={`stage04-save-pin ${isSaved ? 'is-saved' : ''}`}
-                      onClick={(e) => toggleSave(e, work.id)}
-                    >
-                      <ArtGlyph name="pin-target" size={11} />
-                      <span>{isSaved ? 'Saved' : 'Save'}</span>
-                    </button>
-                  </div>
-
-                  <div className="stage04-placeholder-meta">
-                    <span>{work.subject}</span>
-                    <span>Y · {work.yDepth}</span>
-                  </div>
-                </div>
-
-                <div className="stage04-plaque" style={{ maxWidth: `${width}px` }}>
-                  <div className="stage04-plaque-title">
-                    {work.title} · {work.artist}, {work.year}
-                  </div>
-                  <div className="stage04-plaque-hook">{work.hook}</div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-
-        {/* Right-Center Y-Axis Architectural Caliper */}
-        <aside className="stage04-caliper" aria-label="Visual Density Register">
-          {([5, 4, 3, 2, 1] as const).map((level) => {
-            const isActive = yDepth === level;
-            const isZeroWorks = isActive && matchingYCount === 0;
-
-            return (
-              <button
-                key={level}
-                type="button"
-                className="stage04-caliper-step"
-                onClick={() => setYDepth(level)}
-              >
-                {isActive && (
-                  <span className="stage04-caliper-whisper">
-                    {isZeroWorks
-                      ? '0 works in this bay'
-                      : `${Y_DEPTH_LABELS[level]} · ${level}`}
-                    <span className="stage04-caliper-tick" />
-                  </span>
-                )}
-                {isActive ? (
-                  <span
-                    className={`stage04-caliper-ring ${
-                      isZeroWorks ? 'is-empty' : ''
-                    }`}
-                  />
-                ) : (
-                  <span className="stage04-caliper-tick" />
-                )}
-              </button>
-            );
-          })}
-        </aside>
-
-        {/* 1px Architectural Dado / Wainscoting Line */}
-        <div className="stage04-dado-line" />
-      </section>
-
-      {/* 3. SPECTRUM RAIL (48px) */}
-      <nav className="stage04-spectrum" aria-label="Exhibition Spectrum Rail">
-        <button
-          type="button"
-          className="stage04-rail-arrow"
-          onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-          disabled={safePage === 0}
-          aria-label="Previous bay"
-        >
-          <ArtGlyph name="chevron-left" size={13} />
-        </button>
-
-        <div className="stage04-spectrum-track">
-          {BAYS.map((bay) => {
-            const bayWorks = IMPRESSIONISM_WORKS.filter((w) => w.bayId === bay.id);
-            const hasVisible = visibleWorks.some((vw) => vw.bayId === bay.id);
-            const isPinned = pinnedBayId === bay.id;
-
-            return (
-              <div key={bay.id} className="stage04-bay-group">
-                <div
-                  className={`stage04-bay-slices ${
-                    hasVisible ? 'is-active-bay' : ''
-                  }`}
-                >
-                  {bayWorks.map((w) => {
-                    const isInView = visibleWorks.some((vw) => vw.id === w.id);
-                    const isHit =
-                      inquiryQuery.trim().length > 0 &&
-                      (w.title.toLowerCase().includes(inquiryQuery.toLowerCase()) ||
-                        w.hook.toLowerCase().includes(inquiryQuery.toLowerCase()));
-
-                    return (
-                      <span
-                        key={w.id}
-                        className={`stage04-slice ${isInView ? 'is-in-view' : ''} ${
-                          isHit ? 'is-search-hit' : ''
-                        }`}
-                        style={{ height: `${6 + w.yDepth * 3}px` }}
-                        title={`${w.title} (${w.year})`}
-                      />
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  className={`stage04-bay-pin-btn ${isPinned ? 'is-pinned' : ''}`}
-                  onClick={() => {
-                    setPinnedBayId(isPinned ? null : bay.id);
-                    setPageIndex(0);
-                  }}
-                >
-                  <span>{bay.label}</span>
-                  <ArtGlyph name="pin-target" size={11} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          className="stage04-rail-arrow"
-          onClick={() => setPageIndex((p) => Math.min(totalPages - 1, p + 1))}
-          disabled={safePage >= totalPages - 1}
-          aria-label="Next bay"
-        >
-          <ArtGlyph name="chevron-right" size={13} />
-        </button>
-      </nav>
-
-      {/* 4. X-AXIS LEDGE STRIP (36px) */}
-      <div className="stage04-xledge">
-        {pinnedBayId && (
-          <>
-            <span>Pinned:</span>
+        {status === 'empty' && (
+          <div className="stage04-status-card">
+            <div className="stage04-label-title">No works hung in this bay</div>
+            <div className="stage04-label-meta">Reset the wall to restore the collection</div>
             <button
               type="button"
-              className="stage04-pinned-pill"
-              onClick={() => setPinnedBayId(null)}
+              className="stage04-mini-btn"
+              style={{ marginTop: 10 }}
+              onClick={() => setStatus('ready')}
             >
-              <ArtGlyph name="pin-target" size={11} />
-              <span>{pinnedBayId} ×</span>
+              Restore works
             </button>
-            <span>›</span>
-          </>
+          </div>
         )}
 
-        <span>Arrange by:</span>
-        <div className="stage04-arrange-options">
-          {(
-            [
-              ['chronology', 'Chronology'],
-              ['subject', 'Subject'],
-              ['artist', 'Artist'],
-              ['palette', 'Palette'],
-            ] as const
-          ).map(([mode, label], index) => (
-            <React.Fragment key={mode}>
-              {index > 0 && <span>·</span>}
-              <button
-                type="button"
-                className={`stage04-arrange-btn ${
-                  arrangeBy === mode ? 'is-active' : ''
-                }`}
-                onClick={() => {
-                  setArrangeBy(mode);
-                  setPageIndex(0);
-                }}
-              >
-                {label}
-              </button>
-            </React.Fragment>
-          ))}
-          <span>·</span>
-          <button type="button" className="stage04-arrange-btn">
-            More ▾
-          </button>
-        </div>
-      </div>
+        {status === 'error' && (
+          <div className="stage04-status-card" role="alert">
+            <div className="stage04-label-title">Unable to load gallery plates</div>
+            <div className="stage04-label-meta">Check local asset connection and try again</div>
+            <button
+              type="button"
+              className="stage04-mini-btn"
+              style={{ marginTop: 10 }}
+              onClick={() => setStatus('ready')}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
-      {/* 5. BOTTOM LEDGE (36px) */}
-      <footer className="stage04-bottom-ledge">
-        <div className="stage04-bottom-left">
-          <span>Y: {Y_DEPTH_LABELS[yDepth]}</span>
-          <span>·</span>
-          <button
-            type="button"
-            className={`stage04-lock-btn ${isLockedXY ? 'is-locked' : ''}`}
-            onClick={() => setIsLockedXY((v) => !v)}
-          >
-            {isLockedXY ? 'Locked X+Y' : 'Lock X+Y'}
-          </button>
-        </div>
+        {status === 'ready' && (
+          <>
+            <button
+              type="button"
+              className="stage04-edge-btn is-left stage04-chrome"
+              disabled={centerIndex === 0}
+              onClick={() => setCenterIndex((i) => Math.max(0, i - 1))}
+              aria-label="Previous artwork"
+            >
+              <ArtGlyph name="chevron-left" size={15} />
+            </button>
 
-        <button type="button" className="stage04-display-btn">
-          Display Options
-        </button>
+            <div className="stage04-carousel-track">
+              {slots.map(({ work, offset, index }) => {
+                const isCenter = offset === 0;
+                const height = isCenter ? 280 : 250;
+                const width = Math.round(height * work.aspectRatio);
+                const opacity = Math.abs(offset) === 2 ? 0.55 : isCenter ? 1 : 0.88;
 
-        <div className="stage04-pagination">
+                return (
+                  <article
+                    key={work.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${work.title} by ${work.artist}, ${work.year}`}
+                    className="stage04-carousel-item"
+                    style={{
+                      transform: getCarouselTransform(offset),
+                      opacity,
+                      zIndex: 10 - Math.abs(offset),
+                    }}
+                    onMouseEnter={() => setHoveredSlot(offset + 1)}
+                    onMouseLeave={() => setHoveredSlot(null)}
+                    onFocus={() => setHoveredSlot(offset + 1)}
+                    onBlur={() => setHoveredSlot(null)}
+                    onClick={() => {
+                      if (!isCenter) {
+                        setCenterIndex(index);
+                      } else {
+                        onSelectArtwork?.(work);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        if (!isCenter) setCenterIndex(index);
+                        else onSelectArtwork?.(work);
+                      }
+                    }}
+                  >
+                    <div
+                      className="stage04-artwork-plate"
+                      style={{
+                        width: `${width}px`,
+                        height: `${height}px`,
+                        backgroundColor: work.placeholderTone,
+                      }}
+                    >
+                      <div className="stage04-hover-sheen" />
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: '11px',
+                          letterSpacing: '0.08em',
+                          textTransform: 'uppercase',
+                          color: '#FBF6EC',
+                        }}
+                      >
+                        <span>{work.location}</span>
+                        <span>{work.year}</span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '12px',
+                          color: '#FBF6EC',
+                        }}
+                      >
+                        {work.subject}
+                      </div>
+                    </div>
+
+                    {/* Solid Card Label (never directly on tinted wall) */}
+                    <div
+                      className="stage04-label-card"
+                      style={{ width: `${Math.min(width, 290)}px` }}
+                    >
+                      <div className="stage04-label-title">{work.title}</div>
+                      <div className="stage04-label-meta">
+                        {work.artist} · {work.year}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className="stage04-edge-btn is-right stage04-chrome"
+              disabled={centerIndex >= IMPRESSIONISM_WORKS.length - 1}
+              onClick={() =>
+                setCenterIndex((i) => Math.min(IMPRESSIONISM_WORKS.length - 1, i + 1))
+              }
+              aria-label="Next artwork"
+            >
+              <ArtGlyph name="chevron-right" size={15} />
+            </button>
+          </>
+        )}
+      </section>
+
+      {/* Bottom Carousel Position Indicator (<= 80% opacity at rest) */}
+      <footer className="stage04-bottom stage04-chrome">
+        {IMPRESSIONISM_WORKS.map((w, idx) => (
           <button
+            key={w.id}
             type="button"
-            className="stage04-page-btn"
-            onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-            disabled={safePage === 0}
-            aria-label="Previous wall"
-          >
-            <ArtGlyph name="chevron-left" size={12} />
-          </button>
-          <span>
-            {safePage + 1} / {totalPages}
-          </span>
-          <button
-            type="button"
-            className="stage04-page-btn"
-            onClick={() => setPageIndex((p) => Math.min(totalPages - 1, p + 1))}
-            disabled={safePage >= totalPages - 1}
-            aria-label="Next wall"
-          >
-            <ArtGlyph name="chevron-right" size={12} />
-          </button>
-        </div>
+            className={`stage04-dot ${idx === centerIndex ? 'is-active' : ''}`}
+            onClick={() => setCenterIndex(idx)}
+            aria-label={`Focus ${w.title}`}
+          />
+        ))}
       </footer>
     </main>
   );

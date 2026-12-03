@@ -1,18 +1,22 @@
-export type ArrangementMode = 'chronology' | 'subject' | 'artist' | 'palette';
+export type ArrangementMode = 'year' | 'subject' | 'artist' | 'palette';
+export type ViewMode = 'gallery' | 'list' | 'map';
 
 export interface ImpressionistWork {
   id: string;
   title: string;
   artist: string;
   year: number;
+  decadeLabel: string;
   bayId: string;
   bayLabel: string;
+  location: string;
+  mapCoords: { x: number; y: number }; // Percentage coordinates inside Map View
   subject: 'Water & Rivers' | 'Gardens & Fields' | 'Modern Paris' | 'Figures in Light';
   paletteFamily: 'Cool Mist' | 'Sunlit Ochre' | 'Warm Rose' | 'Verdant Green';
   yDepth: 1 | 2 | 3 | 4 | 5; // 1: Spare, 2: Hushed, 3: Balanced, 4: Vibrant, 5: Orchestrated
-  aspectRatio: number; // width / height
+  aspectRatio: number;
   hook: string;
-  wallPigments: [string, string]; // Two low-chroma tones sampled for the Three.js wall
+  wallPigments: [string, string];
   placeholderTone: string;
 }
 
@@ -30,13 +34,16 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'Impression, Sunrise',
     artist: 'Claude Monet',
     year: 1872,
+    decadeLabel: '1870s',
     bayId: '1872-73',
     bayLabel: '1872–73',
+    location: 'Le Havre Harbor',
+    mapCoords: { x: 24, y: 34 },
     subject: 'Water & Rivers',
     paletteFamily: 'Cool Mist',
     yDepth: 2,
     aspectRatio: 1.31,
-    hook: 'A pale orange sun dissolves the industrial harbor of Le Havre into morning mist.',
+    hook: 'A pale orange sun dissolves the harbor of Le Havre into morning mist.',
     wallPigments: ['#8FA3AD', '#D69A72'],
     placeholderTone: '#8C9FA8',
   },
@@ -45,8 +52,11 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'The Boat Studio',
     artist: 'Claude Monet',
     year: 1874,
+    decadeLabel: '1870s',
     bayId: '1874-76',
     bayLabel: '1874–76',
+    location: 'Argenteuil, Seine',
+    mapCoords: { x: 52, y: 46 },
     subject: 'Water & Rivers',
     paletteFamily: 'Verdant Green',
     yDepth: 2,
@@ -60,8 +70,11 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'The Seine at Port-Marly',
     artist: 'Alfred Sisley',
     year: 1875,
+    decadeLabel: '1870s',
     bayId: '1874-76',
     bayLabel: '1874–76',
+    location: 'Port-Marly',
+    mapCoords: { x: 46, y: 54 },
     subject: 'Water & Rivers',
     paletteFamily: 'Cool Mist',
     yDepth: 2,
@@ -75,8 +88,11 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'The Bridge at Argenteuil',
     artist: 'Claude Monet',
     year: 1874,
+    decadeLabel: '1870s',
     bayId: '1874-76',
     bayLabel: '1874–76',
+    location: 'Argenteuil, Seine',
+    mapCoords: { x: 54, y: 44 },
     subject: 'Water & Rivers',
     paletteFamily: 'Cool Mist',
     yDepth: 3,
@@ -90,13 +106,16 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'Bal du moulin de la Galette',
     artist: 'Pierre-Auguste Renoir',
     year: 1876,
+    decadeLabel: '1870s',
     bayId: '1874-76',
     bayLabel: '1874–76',
+    location: 'Montmartre, Paris',
+    mapCoords: { x: 61, y: 49 },
     subject: 'Figures in Light',
     paletteFamily: 'Sunlit Ochre',
     yDepth: 5,
     aspectRatio: 1.34,
-    hook: 'Dappled afternoon sunlight filters through acacia trees onto a lively Montmartre crowd.',
+    hook: 'Dappled afternoon sunlight filters through acacia trees onto a Montmartre crowd.',
     wallPigments: ['#6C7B95', '#D6B67C'],
     placeholderTone: '#7A8396',
   },
@@ -105,8 +124,11 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'The Saint-Lazare Station',
     artist: 'Claude Monet',
     year: 1877,
+    decadeLabel: '1870s',
     bayId: '1877-79',
     bayLabel: '1877–79',
+    location: 'Central Paris',
+    mapCoords: { x: 59, y: 52 },
     subject: 'Modern Paris',
     paletteFamily: 'Cool Mist',
     yDepth: 4,
@@ -120,8 +142,11 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'Paris Street; Rainy Day',
     artist: 'Gustave Caillebotte',
     year: 1877,
+    decadeLabel: '1870s',
     bayId: '1877-79',
     bayLabel: '1877–79',
+    location: 'Place de Dublin, Paris',
+    mapCoords: { x: 58, y: 50 },
     subject: 'Modern Paris',
     paletteFamily: 'Cool Mist',
     yDepth: 3,
@@ -135,8 +160,11 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'The Cliff Walk at Pourville',
     artist: 'Claude Monet',
     year: 1882,
+    decadeLabel: '1880s',
     bayId: '1880-86',
     bayLabel: '1880–86',
+    location: 'Pourville, Normandy',
+    mapCoords: { x: 33, y: 24 },
     subject: 'Gardens & Fields',
     paletteFamily: 'Verdant Green',
     yDepth: 3,
@@ -150,29 +178,17 @@ export const IMPRESSIONISM_WORKS: ImpressionistWork[] = [
     title: 'Morning Haze at Éragny',
     artist: 'Camille Pissarro',
     year: 1885,
+    decadeLabel: '1880s',
     bayId: '1880-86',
     bayLabel: '1880–86',
+    location: 'Éragny-sur-Epte',
+    mapCoords: { x: 43, y: 39 },
     subject: 'Gardens & Fields',
     paletteFamily: 'Warm Rose',
     yDepth: 1,
     aspectRatio: 1.28,
     hook: 'Soft rose-tinted dawn dissolves distant poplars into quiet atmospheric breath.',
     wallPigments: ['#C8A89E', '#B8C2B6'],
-    placeholderTone: '#C2A399'},  
-    {
-    id: 'imp-10',
-    title: 'Rouen Cathedral, Façade (Morning Effect)',
-    artist: 'Claude Monet',
-    year: 1894,
-    bayId: '1890-96',
-    bayLabel: '1890–96',
-    subject: 'Modern Paris',
-    paletteFamily: 'Sunlit Ochre',
-    yDepth: 3,
-    aspectRatio: 1.17,
-    hook: 'The Gothic portal dissolves into vibrating orange and lavender heat.',
-    wallPigments: ['#BE7E54', '#DED5C2'],
-    placeholderTone: '#BE885D',
+    placeholderTone: '#C2A399',
   },
-
 ];
