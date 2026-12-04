@@ -1,19 +1,19 @@
 import { Canvas } from '@react-three/fiber';
-import { Suspense } from 'react';
-import { Scene } from '../components/Scene'; 
+import { Scene } from '../components/Scene';
 
 function App() {
   return (
-    <div style={{ width: '100vw', height: '100vh', backgroundColor: '#1e1510' }}>
-      <Canvas
-        shadows
-        dpr={[1, 1.5]} // Cap pixel ratio for performance
-        camera={{ position: [0, 1.5, 6], fov: 40 }}
-        gl={{ antialias: true, alpha: false }}
+    <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', overflow: 'hidden', backgroundColor: '#6b635e' }}>
+      <Canvas 
+        camera={{ 
+          position: [0, 0, 0], // Start at the center of the cylinder
+          rotation: [0, Math.PI, 0], // Rotate 180 degrees to face the +z wall
+          fov: 50, 
+          near: 0.1, 
+          far: 100 
+        }}
       >
-        <Suspense fallback={null}>
-          <Scene />
-        </Suspense>
+        <Scene />
       </Canvas>
     </div>
   );

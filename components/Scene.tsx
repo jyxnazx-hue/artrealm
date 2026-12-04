@@ -1,24 +1,31 @@
-import { ContactShadows } from '@react-three/drei';
 import { CurvedWall } from './CurvedWall';
-import { Archway } from './Archway';
-import { CameraRig } from './CameraRig';
+import { Artwork } from './Artwork';
+import * as THREE from 'three';
 
 export const Scene = () => {
   return (
     <>
-      <color attach="background" args={['#EFE7D6']} />
-      <ambientLight intensity={0.6} color="#F6ECD8" />
-      <directionalLight position={[-3, 5, 4]} intensity={1.5} color="#FFF6E5" />
+      <ambientLight intensity={1.5} color="#ffffff" />
+      
+      {/* The Cream Wall */}
       <CurvedWall />
-      <Archway />
-      <ContactShadows 
-        position={[0, -2.4, 0]} 
-        opacity={0.4} 
-        scale={20} 
-        blur={2} 
-        far={4} 
-      />
-      <CameraRig />
+
+      {/* 3 Artworks (Landscape) */}
+      <Artwork angle={-0.25} />
+      <Artwork angle={0} />
+      <Artwork angle={0.25} />
+
+      {/* Top Dark Band (Ceiling) - Curves along with the wall */}
+      <mesh position={[0, 4, 0]}>
+        <cylinderGeometry args={[12, 12, 4, 64, 1, true, -Math.PI / 2, Math.PI]} />
+        <meshBasicMaterial color="#6b635e" side={THREE.BackSide} />
+      </mesh>
+
+      {/* Bottom Dark Band (Floor) - Curves along with the wall */}
+      <mesh position={[0, -4, 0]}>
+        <cylinderGeometry args={[12, 12, 4, 64, 1, true, -Math.PI / 2, Math.PI]} />
+        <meshBasicMaterial color="#6b635e" side={THREE.BackSide} />
+      </mesh>
     </>
   );
 };
