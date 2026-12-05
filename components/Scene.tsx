@@ -1,160 +1,142 @@
-import { useMemo, useRef, useEffect } from 'react';
+import { useRef, useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { useControls } from 'leva';
 import * as THREE from 'three';
-import { Text } from '@react-three/drei';
-import { applyCurvature } from './CurvedMaterial';
 import { Artwork } from './Artwork';
 import { useMuseumStore } from '../store/useMuseumStore';
 
-const WALL_SPAN = 5.2;
-const BAYS = [-2, -1, 0, 1, 2]; 
-const ARTWORKS = BAYS.flatMap((bayIndex) => {
-  const center = bayIndex * WALL_SPAN;
-  return [
-    { id: `${bayIndex}-A`, x: center - 1.5, width: 1.54, height: 1.1 },
-    { id: `${bayIndex}-B`, x: center,       width: 0.88, height: 1.1 },
-    { id: `${bayIndex}-C`, x: center + 1.5, width: 1.10, height: 1.1 },
-  ];
-});
+const WORKS_PER_ROOM = 24;
+const SPACING = 0.06;
+const RADIUS = 12;
 
 export const Scene = () => {
-  const { k } = useControls('Curved World', { k: { value: 0.025, min: 0, max: 0.1, step: 0.001 } });
-  const { camera } = useThree();
+  // FIX 1: Cast the camera so TypeScript knows it has a .fov property
+  const camera = useThree((state) => state.camera) as THREE.PerspectiveCamera;
   
-  const { setCameraX, setTargetX } = useMuseumStore();
-  
-  const localCameraX = useRef(0);
-  const localTargetX = useRef(0);
-  const isDragging = useRef(false);
-  const dragStart = useRef({ x: 0, targetX: 0, lastX: 0, lastTime: 0, velocity: 0 });
+  // FIX 2: Removed unused 'activeIndex'
+  const { 
+    targetIndex, roomIndex, isTransitioning,
+    setActiveIndex, setTargetIndex, completeSwap, endTransition 
+  } = useMuseumStore();
 
-  // --- MATERIALS ---
-  // The Wall: Warm plaster
-  const wallMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#F3EADB', roughness: 0.9 }), k), [k]);
-  // The Floor: Darker, glossier wood/stone
-  const floorMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#8A7E76', roughness: 0.4, metalness: 0.1 }), k), [k]);
-  // The Ceiling: Darker to create contrast
-  const ceilMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#4a4340', roughness: 1.0 }), k), [k]);
-  // The Architecture: Slightly lighter than the wall
-  const archMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#E3D8C3', roughness: 0.8 }), k), [k]);
+  const spring = useRef({ x: 0, v: 0 });
+  const transitionTime = useRef(0);
+  const hasSwapped = useRef(false);
 
-  const shaders = useRef<any[]>([]);
-  
+  const artworks = useMemo(() => {
+    return Array.from({ length: WORKS_PER_ROOM }).map((_, i) => ({
+      id: i,
+      width: 1.54 + Math.sin(i) * 0.2,
+      height: 1.1 + Math.cos(i) * 0.1,
+    }));
+  }, [roomIndex]);
+
   useEffect(() => {
-    shaders.current = [];
-    [wallMat, floorMat, ceilMat, archMat].forEach(mat => {
-      if (mat.userData.shader) shaders.current.push(mat.userData.shader);
-    });
-  }, [wallMat, floorMat, ceilMat, archMat]);
-
-  // --- INPUT HANDLING ---
-  useEffect(() => {
-    const snapToNearest = (x: number) => Math.round(x / WALL_SPAN) * WALL_SPAN;
-
-    const step = (direction: number) => {
-      localTargetX.current = snapToNearest(localTargetX.current + (direction * WALL_SPAN));
-      setTargetX(localTargetX.current);
-    };
-
-    let wheelAccumulator = 0;
-    let wheelCooldown = false;
     const handleWheel = (e: WheelEvent) => {
-      if (wheelCooldown) return;
-      wheelAccumulator += e.deltaY;
-      if (Math.abs(wheelAccumulator) > 120) {
-        step(Math.sign(wheelAccumulator));
-        wheelAccumulator = 0;
-        wheelCooldown = true;
-        setTimeout(() => { wheelCooldown = false; }, 100);
+      if (isTransitioning) return;
+      const dir = e.deltaY > 0 ? 1 : -1;
+      let nextIdx = targetIndex + dir;
+      
+      if (nextIdx >= WORKS_PER_ROOM) {
+        useMuseumStore.getState().triggerRoomTransition();
+        return;
       }
-    };
-
-    const handlePointerDown = (e: PointerEvent) => {
-      isDragging.current = true;
-      dragStart.current = { x: e.clientX, targetX: localTargetX.current, lastX: e.clientX, lastTime: performance.now(), velocity: 0 };
-    };
-
-    const handlePointerMove = (e: PointerEvent) => {
-      if (!isDragging.current) return;
-      const now = performance.now();
-      const dt = now - dragStart.current.lastTime;
-      const dx = e.clientX - dragStart.current.lastX;
-      if (dt > 0) dragStart.current.velocity = -(dx * 0.015) / (dt / 1000);
-
-      dragStart.current.lastX = e.clientX;
-      dragStart.current.lastTime = now;
-
-      const totalDx = e.clientX - dragStart.current.x;
-      localTargetX.current = dragStart.current.targetX - (totalDx * 0.015);
-      setTargetX(localTargetX.current);
-    };
-
-    const handlePointerUp = () => {
-      if (!isDragging.current) return;
-      isDragging.current = false;
-      const projectedX = localTargetX.current + (dragStart.current.velocity * 0.25);
-      localTargetX.current = snapToNearest(projectedX);
-      setTargetX(localTargetX.current);
+      
+      nextIdx = Math.max(0, nextIdx);
+      setTargetIndex(nextIdx);
     };
 
     window.addEventListener('wheel', handleWheel, { passive: true });
-    window.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, [targetIndex, isTransitioning, setTargetIndex]);
 
-    return () => {
-      window.removeEventListener('wheel', handleWheel);
-      window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-    };
-  }, [setTargetX]);
-
+  // FIX 3: Replaced unused 'state' with '_'
   useFrame((_, delta) => {
-    // SLOWED DOWN PACING: 0.65s smooth time
-    const smoothTime = 0.65;
-    localCameraX.current = THREE.MathUtils.damp(localCameraX.current, localTargetX.current, smoothTime, delta);
-    setCameraX(localCameraX.current);
+    const dt = Math.min(delta, 0.1); 
 
-    camera.position.x = localCameraX.current;
-    camera.position.y = 1.5;
-    camera.position.z = 5.4;
-    camera.lookAt(localCameraX.current, 1.5, 0); 
+    const k = 170;
+    const c = 26;
+    const m = 1;
+    
+    const force = -k * (spring.current.x - targetIndex) - c * spring.current.v;
+    const accel = force / m;
+    
+    spring.current.v += accel * dt;
+    spring.current.x += spring.current.v * dt;
 
-    shaders.current.forEach(shader => {
-      if (shader) shader.uniforms.uCamX.value = localCameraX.current; 
-    });
+    setActiveIndex(spring.current.x);
+
+    if (isTransitioning) {
+      transitionTime.current += dt * 1000; 
+      const t = transitionTime.current;
+
+      if (t < 500) {
+        const progress = t / 500;
+        camera.position.z = 5.4 - (progress * 2.5); 
+        camera.fov = 38 + (progress * 15); 
+        camera.updateProjectionMatrix();
+      } 
+      else if (t >= 500 && !hasSwapped.current) {
+        completeSwap();
+        spring.current.x = 0;
+        spring.current.v = 0;
+        hasSwapped.current = true;
+      } 
+      else if (t > 500 && t < 1000) {
+        const progress = (t - 500) / 500;
+        camera.position.z = 2.9 + (progress * 2.5); 
+        camera.fov = 53 - (progress * 15);
+        camera.updateProjectionMatrix();
+      } 
+      else if (t >= 1000) {
+        endTransition();
+        transitionTime.current = 0;
+        hasSwapped.current = false;
+        camera.position.z = 5.4;
+        camera.fov = 38;
+        camera.updateProjectionMatrix();
+      }
+    } else {
+      camera.position.set(0, 1.5, 5.4);
+      camera.lookAt(0, 1.5, 0);
+    }
   });
 
   return (
     <>
-      {/* GLOBAL LIGHTING */}
-      <ambientLight intensity={0.4} color="#FFF6E5" />
-      <directionalLight position={[0, 5, 10]} intensity={0.3} color="#F3EADB" />
+      <ambientLight intensity={0.6} color="#FFF6E5" />
 
-      {/* ENVIRONMENT */}
-      <mesh position={[0, 1.5, 0]} material={wallMat}>
-        <planeGeometry args={[1000, 3, 256, 1]} />
-      </mesh>
-      <mesh position={[0, 0, 5]} rotation={[-Math.PI / 2, 0, 0]} material={floorMat}>
-        <planeGeometry args={[1000, 20, 256, 1]} />
-      </mesh>
-      <mesh position={[0, 3.0, 5]} rotation={[Math.PI / 2, 0, 0]} material={ceilMat}>
-        <planeGeometry args={[1000, 20, 256, 1]} />
+      <mesh position={[0, 1.5, 12]} rotation={[0, Math.PI, 0]}>
+        <cylinderGeometry args={[RADIUS, RADIUS, 4, 64, 1, true, -0.8, 1.6]} />
+        <meshStandardMaterial color="#F3EADB" roughness={0.9} side={THREE.BackSide} />
       </mesh>
 
-      {/* ARCHITECTURE: Pilasters every 5.2m */}
-      {BAYS.map((b) => (
-        <mesh key={`pilaster-${b}`} position={[b * WALL_SPAN + (WALL_SPAN / 2), 1.5, 0.05]} material={archMat}>
-          <boxGeometry args={[0.25, 3, 0.1]} />
-        </mesh>
-      ))}
+      <mesh position={[0, 0, 12]} rotation={[Math.PI / 2, Math.PI, 0]}>
+        <cylinderGeometry args={[RADIUS, RADIUS, 12, 64, 1, true, -0.8, 1.6]} />
+        <meshStandardMaterial color="#D8CCB6" roughness={0.5} side={THREE.BackSide} />
+      </mesh>
 
-      {/* ARTWORKS */}
-      {ARTWORKS.map((art) => (
-        <Artwork key={art.id} art={art} k={k} shaders={shaders} />
-      ))}
+      <mesh position={[0, 3.0, 12]} rotation={[-Math.PI / 2, Math.PI, 0]}>
+        <cylinderGeometry args={[RADIUS, RADIUS, 12, 64, 1, true, -0.8, 1.6]} />
+        <meshStandardMaterial color="#F3EADB" roughness={0.8} side={THREE.BackSide} />
+      </mesh>
+
+      {artworks.map((art) => {
+        const relativeIndex = art.id - spring.current.x;
+        
+        if (Math.abs(relativeIndex) > 5) return null;
+
+        const angle = relativeIndex * SPACING;
+        
+        return (
+          <Artwork 
+            key={art.id} 
+            angle={angle} 
+            width={art.width} 
+            height={art.height} 
+            isFocused={Math.abs(relativeIndex) < 0.1}
+          />
+        );
+      })}
     </>
   );
 };
