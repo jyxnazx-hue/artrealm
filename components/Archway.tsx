@@ -1,48 +1,79 @@
-import { useRef } from 'react';
+import React, { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 
-export const Archway = () => {
+interface ArchwayProps {
+  wallSlot: number; // WALLS_PER_ROOM
+  springWallRef: React.MutableRefObject<number>;
+  wallRadius: number;
+  wallBayArc: number;
+  nextRoomTitle: string;
+  onEnter: () => void;
+}
+
+export const Archway: React.FC<ArchwayProps> = ({
+  wallSlot,
+  springWallRef,
+  wallRadius,
+  wallBayArc,
+  nextRoomTitle,
+  onEnter,
+}) => {
   const groupRef = useRef<THREE.Group>(null);
 
-  // Very subtle breathing effect for the spotlight frame
-  useFrame((state) => {
-    if (groupRef.current) {
-      const t = state.clock.elapsedTime;
-      groupRef.current.scale.x = 1 + Math.sin(t * 0.5) * 0.002;
-      groupRef.current.scale.y = 1 + Math.sin(t * 0.5) * 0.002;
-    }
+  useFrame(() => {
+    const group = groupRef.current;
+    if (!group) return;
+
+    const wallOffset = wallSlot - springWallRef.current;
+    const theta = wallOffset * wallBayArc;
+    group.visible = Math.abs(wallOffset) <= 1.8;
+    if (!group.visible) return;
+
+    const r = wallRadius - 0.1;
+    group.position.x = Math.sin(theta) * r;
+    group.position.z = wallRadius - Math.cos(theta) * r;
+    group.position.y = 1.25;
+    group.rotation.y = -theta;
   });
 
   return (
-    <group ref={groupRef} position={[0, 0.5, -10.5]}>
-      {/* The Left Pillar */}
-      <mesh position={[-2.5, 0, 0]}>
-        <boxGeometry args={[0.4, 5, 0.4]} />
-        <meshStandardMaterial color="#E3D8C3" roughness={0.8} />
+    <group
+      ref={groupRef}
+      onClick={(e) => {
+        e.stopPropagation();
+        onEnter();
+      }}
+    >
+      <mesh position={[-0.64, 0, 0.05]}>
+        <boxGeometry args={[0.2, 2.7, 0.18]} />
+        <meshStandardMaterial color="#BFA988" roughness={0.82} />
       </mesh>
-      
-      {/* The Right Pillar */}
-      <mesh position={[2.5, 0, 0]}>
-        <boxGeometry args={[0.4, 5, 0.4]} />
-        <meshStandardMaterial color="#E3D8C3" roughness={0.8} />
+      <mesh position={[0.64, 0, 0.05]}>
+        <boxGeometry args={[0.2, 2.7, 0.18]} />
+        <meshStandardMaterial color="#BFA988" roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 1.42, 0.05]}>
+        <boxGeometry args={[1.52, 0.22, 0.22]} />
+        <meshStandardMaterial color="#BFA988" roughness={0.82} />
       </mesh>
 
-      {/* The Top Arch Frame */}
-      <mesh position={[0, 2.5, 0]}>
-        <torusGeometry args={[2.5, 0.2, 16, 32, Math.PI]} />
-        <meshStandardMaterial color="#E3D8C3" roughness={0.8} />
+      {/* Warm light spilling from the next room */}
+      <mesh position={[0, -0.02, 0.02]}>
+        <planeGeometry args={[1.08, 2.64]} />
+        <meshBasicMaterial color="#FBF3E2" />
       </mesh>
 
-      {/* The Center Spotlight (Illuminating the artwork) */}
-      <spotLight
-        position={[0, 2.5, 2]}
-        angle={0.4}
-        penumbra={1}
-        intensity={5}
-        color="#FFF6E5"
-        castShadow
-      />
+      <Text
+        position={[0, 1.66, 0.06]}
+        fontSize={0.068}
+        color="#F7EFE0"
+        anchorX="center"
+        anchorY="bottom"
+      >
+        {`Enter ${nextRoomTitle} →`}
+      </Text>
     </group>
   );
 };

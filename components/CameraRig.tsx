@@ -1,43 +1,68 @@
-// components/CameraRig.tsx
-import { useFrame, useThree } from '@react-three/fiber';
-import { useRef } from 'react';
+import React, { useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useMuseumStore } from '../store/useMuseumStore';
 
-export const CameraRig = () => {
-  const { camera, pointer } = useThree();
-  const activeFrame = useMuseumStore((state) => state.activeFrame);
-  
-  // The angles of the CENTER artwork of each frame group
-  const frameAngles = [-0.3, 0, 0.3];
-  const currentAngle = useRef(0);
+interface CameraRigProps {
+  springWallRef: React.MutableRefObject<number>;
+  stiffness: number;
+  damping: number;
+  mass: number;
+}
 
-  useFrame((_, delta) => {
-    // 1. Dampen the angle smoothly towards the active frame
-    const targetAngle = frameAngles[activeFrame];
-    currentAngle.current = THREE.MathUtils.damp(currentAngle.current, targetAngle, 3, delta);
+export const CameraRig: React.FC<CameraRigProps> = ({
+  springWallRef,
+  stiffness,
+  damping,
+  mass,
+}) => {
+  const velocityRef = useRef(0);
+  const lastRoomRef = useRef(useMuseumStore.getState().roomIndex);
+  const lookAtTarget = useRef(new THREE.Vector3(0, 1.5, 0));
 
-    // 2. Position camera on a 6m radius (6m away from the 12m wall)
-    const radius = 6;
-    const x = Math.sin(currentAngle.current) * radius;
-    const z = Math.cos(currentAngle.current) * radius;
+  useFrame(({ camera, pointer }, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const state = useMuseumStore.getState();
 
-    // 3. Tiny mouse parallax
-    const parallaxX = pointer.x * 0.1;
-    const parallaxY = pointer.y * 0.1;
+    if (state.roomIndex !== lastRoomRef.current) {
+      lastRoomRef.current = state.roomIndex;
+      springWallRef.current = state.targetWall;
+      velocityRef.current = 0;
+    }
 
-    camera.position.set(x + parallaxX, 1.5 + parallaxY, z);
+    // Damped Spring Physics (stiffness: 170, damping: 26, mass: 1)
+    const displacement = springWallRef.current - state.targetWall;
+    const springForce = -stiffness * displacement;
+    const dampingForce = -damping * velocityRef.current;
+    const acceleration = (springForce + dampingForce) / Math.max(0.1, mass);
 
-    // 4. Look directly square-on at the wall
-    const lookX = Math.sin(currentAngle.current) * 12;
-    const lookZ = Math.cos(currentAngle.current) * 12;
-    
-    const dummyMatrix = new THREE.Matrix4();
-    dummyMatrix.lookAt(camera.position, new THREE.Vector3(lookX, 1.5, lookZ), camera.up);
-    const targetQuat = new THREE.Quaternion().setFromRotationMatrix(dummyMatrix);
-    
-    camera.quaternion.slerp(targetQuat, 1 - Math.exp(-delta / 0.3));
+    velocityRef.current += acceleration * dt;
+    springPosStep(springWallRef, velocityRef.current * dt);
+
+    // Closer eye-level distance (z = 6.4) so the 3-artwork bay & edge pillars fill the gallery view
+    const perspCam = camera as THREE.PerspectiveCamera;
+    const targetZ = state.isTransitioning ? 4.2 : 6.4;
+    const targetFov = state.isTransitioning ? 52 : 41;
+    const targetX = state.isTransitioning ? state.transitionDirection * 1.1 : pointer.x * 0.16;
+    const targetY = 1.5 + pointer.y * 0.06;
+
+    const camAlpha = 1 - Math.exp(-dt * 6.5);
+    perspCam.position.x += (targetX - perspCam.position.x) * camAlpha;
+    perspCam.position.y += (targetY - perspCam.position.y) * camAlpha;
+    perspCam.position.z += (targetZ - perspCam.position.z) * camAlpha;
+
+    if (Math.abs(perspCam.fov - targetFov) > 0.05) {
+      perspCam.fov += (targetFov - perspCam.fov) * camAlpha;
+      perspCam.updateProjectionMatrix();
+    }
+
+    lookAtTarget.current.set(targetX * 0.35, 1.5, 0);
+    perspCam.lookAt(lookAtTarget.current);
   });
 
   return null;
 };
+
+function springPosStep(ref: React.MutableRefObject<number>, delta: number) {
+  ref.current += delta;
+}
