@@ -1,33 +1,35 @@
+import { useMemo, useEffect } from 'react';
 import * as THREE from 'three';
+import { applyCurvature } from './CurvedMaterial';
 
-export const Artwork = ({ angle }: { angle: number }) => {
-  // Landscape ratio
-  const width = 2.4;
-  const height = 1.6;
+interface ArtworkProps {
+  art: { id: number; x: number; width: number; height: number };
+  k: number;
+  shaders: React.MutableRefObject<any[]>;
+}
 
-  // Place on the 12m wall
-  const wallRadius = 11.9; 
-  const x = Math.sin(angle) * wallRadius;
-  const z = Math.cos(angle) * wallRadius;
-  
-  // Face the center (0,0,0)
-  const rotationY = angle + Math.PI; 
+export const Artwork = ({ art, k, shaders }: ArtworkProps) => {
+  // Cream canvas placeholder
+  const artMat = useMemo(() => applyCurvature(new THREE.MeshBasicMaterial({ color: '#f0ebe1', toneMapped: false }), k), [k]);
+  // Dark frame stroke
+  const frameMat = useMemo(() => applyCurvature(new THREE.MeshBasicMaterial({ color: '#4a4340' }), k), [k]);
+
+  useEffect(() => {
+    if (artMat.userData.shader) shaders.current.push(artMat.userData.shader);
+    if (frameMat.userData.shader) shaders.current.push(frameMat.userData.shader);
+  }, [artMat, frameMat, shaders]);
 
   return (
-    <group position={[x, 0, z]} rotation={[0, rotationY, 0]}>
-      
-      {/* 1. The Dark Frame */}
-      <mesh position={[0, 0, 0]}>
-        <boxGeometry args={[width + 0.1, height + 0.1, 0.05]} />
-        <meshBasicMaterial color="#4a4340" />
-      </mesh>
-
-      {/* 2. The Canvas Interior */}
-      <mesh position={[0, 0, 0.03]}>
-        <planeGeometry args={[width, height]} />
-        <meshBasicMaterial color="#f0ebe1" />
+    <group position={[art.x, 1.55, 0]}>
+      {/* Frame (Dark Stroke) - Slightly larger than the canvas */}
+      <mesh position={[0, 0, 0]} material={frameMat}>
+        <planeGeometry args={[art.width + 0.08, art.height + 0.08, 24, 16]} />
       </mesh>
       
+      {/* Canvas (Cream Placeholder) - Z-offset by 0.01 to prevent flickering */}
+      <mesh position={[0, 0, 0.01]} material={artMat}>
+        <planeGeometry args={[art.width, art.height, 24, 16]} />
+      </mesh>
     </group>
   );
 };

@@ -1,12 +1,23 @@
-// store/useMuseumStore.ts
 import { create } from 'zustand';
 
 interface MuseumState {
-  activeFrame: number; // 0 = left group, 1 = center, 2 = right
-  setActiveFrame: (frame: number) => void;
+  cameraX: number;
+  targetX: number;
+  roomName: string;
+  isDissolving: boolean;
+  setCameraX: (x: number) => void;
+  setTargetX: (x: number) => void;
+  setRoomName: (name: string) => void;
+  setIsDissolving: (val: boolean) => void;
 }
 
 export const useMuseumStore = create<MuseumState>((set) => ({
-  activeFrame: 1,
-  setActiveFrame: (frame) => set({ activeFrame: Math.max(0, Math.min(2, frame)) }),
+  cameraX: 0,
+  targetX: 0,
+  roomName: 'Impressionism',
+  isDissolving: false,
+  setCameraX: (x) => set({ cameraX: x }),
+  setTargetX: (x) => set({ targetX: x }),
+  setRoomName: (name) => set({ roomName: name }),
+  setIsDissolving: (val) => set({ isDissolving: val }),
 }));
