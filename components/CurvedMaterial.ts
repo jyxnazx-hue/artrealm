@@ -17,7 +17,7 @@ export const applyCurvature = (material: THREE.Material, k: number = 0.025) => {
       `
       vec4 worldPosition = modelMatrix * vec4( transformed, 1.0 );
       
-      // THE FIX: Changed -= to += to pull the edges TOWARDS the camera
+      // The Curved World Math
       float dist = worldPosition.x - uCamX;
       worldPosition.z += uK * dist * dist; 
       

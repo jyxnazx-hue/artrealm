@@ -2,78 +2,103 @@ import { useMemo, useRef, useEffect } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useControls } from 'leva';
 import * as THREE from 'three';
+import { Text } from '@react-three/drei';
 import { applyCurvature } from './CurvedMaterial';
 import { Artwork } from './Artwork';
+import { useMuseumStore } from '../store/useMuseumStore';
 
-// Let's arrange works in Room A (Impressionism) and Room B (Rococo)
-// Room A is from x=-10 to x=0. Corridor is x=0 to x=3. Room B is x=3 to x=15.
-const ARTWORKS = [
-  // Room A
-  { id: 0, x: -8.0, width: 1.54, height: 1.1 }, 
-  { id: 1, x: -6.5, width: 0.88, height: 1.1 }, 
-  { id: 2, x: -5.0, width: 1.10, height: 1.1 }, 
-  { id: 3, x: -3.5, width: 1.54, height: 1.1 }, 
-  { id: 4, x: -2.0, width: 1.10, height: 1.1 }, 
-  // Room B
-  { id: 5, x: 4.5,  width: 1.54, height: 1.1 }, 
-  { id: 6, x: 6.0,  width: 0.88, height: 1.1 }, 
-  { id: 7, x: 7.5,  width: 1.10, height: 1.1 }, 
-  { id: 8, x: 9.0,  width: 1.54, height: 1.1 }, 
-];
+const WALL_SPAN = 5.2;
+const BAYS = [-2, -1, 0, 1, 2]; 
+const ARTWORKS = BAYS.flatMap((bayIndex) => {
+  const center = bayIndex * WALL_SPAN;
+  return [
+    { id: `${bayIndex}-A`, x: center - 1.5, width: 1.54, height: 1.1 },
+    { id: `${bayIndex}-B`, x: center,       width: 0.88, height: 1.1 },
+    { id: `${bayIndex}-C`, x: center + 1.5, width: 1.10, height: 1.1 },
+  ];
+});
 
 export const Scene = () => {
   const { k } = useControls('Curved World', { k: { value: 0.025, min: 0, max: 0.1, step: 0.001 } });
   const { camera } = useThree();
   
-  const cameraX = useRef(0);
-  const targetX = useRef(0);
+  const { setCameraX, setTargetX } = useMuseumStore();
+  
+  const localCameraX = useRef(0);
+  const localTargetX = useRef(0);
   const isDragging = useRef(false);
-  const dragStart = useRef({ x: 0, targetX: 0 });
+  const dragStart = useRef({ x: 0, targetX: 0, lastX: 0, lastTime: 0, velocity: 0 });
 
-  // Room Profiles
-  const roomAColor = useMemo(() => new THREE.Color('#D4E0D9'), []); // Pale blue-green
-  const roomBColor = useMemo(() => new THREE.Color('#F4E6E2'), []); // Warm pink-cream
-  const corridorColor = useMemo(() => new THREE.Color('#8A7E76'), []); // Darker threshold
-
-  // Materials
-  const wallMat = useMemo(() => applyCurvature(new THREE.MeshBasicMaterial({ color: roomAColor }), k), [k, roomAColor]);
-  const floorMat = useMemo(() => applyCurvature(new THREE.MeshBasicMaterial({ color: '#6B635E' }), k), [k]);
-  const ceilMat = useMemo(() => applyCurvature(new THREE.MeshBasicMaterial({ color: '#6B635E' }), k), [k]);
+  // --- MATERIALS ---
+  // The Wall: Warm plaster
+  const wallMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#F3EADB', roughness: 0.9 }), k), [k]);
+  // The Floor: Darker, glossier wood/stone
+  const floorMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#8A7E76', roughness: 0.4, metalness: 0.1 }), k), [k]);
+  // The Ceiling: Darker to create contrast
+  const ceilMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#4a4340', roughness: 1.0 }), k), [k]);
+  // The Architecture: Slightly lighter than the wall
+  const archMat = useMemo(() => applyCurvature(new THREE.MeshStandardMaterial({ color: '#E3D8C3', roughness: 0.8 }), k), [k]);
 
   const shaders = useRef<any[]>([]);
   
   useEffect(() => {
     shaders.current = [];
-    [wallMat, floorMat, ceilMat].forEach(mat => {
+    [wallMat, floorMat, ceilMat, archMat].forEach(mat => {
       if (mat.userData.shader) shaders.current.push(mat.userData.shader);
     });
-  }, [wallMat, floorMat, ceilMat]);
+  }, [wallMat, floorMat, ceilMat, archMat]);
 
-  // Handle Input & Detents
+  // --- INPUT HANDLING ---
   useEffect(() => {
+    const snapToNearest = (x: number) => Math.round(x / WALL_SPAN) * WALL_SPAN;
+
+    const step = (direction: number) => {
+      localTargetX.current = snapToNearest(localTargetX.current + (direction * WALL_SPAN));
+      setTargetX(localTargetX.current);
+    };
+
+    let wheelAccumulator = 0;
+    let wheelCooldown = false;
     const handleWheel = (e: WheelEvent) => {
-      targetX.current += (e.deltaY > 0 ? 1.5 : -1.5);
+      if (wheelCooldown) return;
+      wheelAccumulator += e.deltaY;
+      if (Math.abs(wheelAccumulator) > 120) {
+        step(Math.sign(wheelAccumulator));
+        wheelAccumulator = 0;
+        wheelCooldown = true;
+        setTimeout(() => { wheelCooldown = false; }, 100);
+      }
     };
 
     const handlePointerDown = (e: PointerEvent) => {
       isDragging.current = true;
-      dragStart.current = { x: e.clientX, targetX: targetX.current };
+      dragStart.current = { x: e.clientX, targetX: localTargetX.current, lastX: e.clientX, lastTime: performance.now(), velocity: 0 };
     };
 
     const handlePointerMove = (e: PointerEvent) => {
       if (!isDragging.current) return;
-      const dx = e.clientX - dragStart.current.x;
-      targetX.current = dragStart.current.targetX - (dx * 0.01);
+      const now = performance.now();
+      const dt = now - dragStart.current.lastTime;
+      const dx = e.clientX - dragStart.current.lastX;
+      if (dt > 0) dragStart.current.velocity = -(dx * 0.015) / (dt / 1000);
+
+      dragStart.current.lastX = e.clientX;
+      dragStart.current.lastTime = now;
+
+      const totalDx = e.clientX - dragStart.current.x;
+      localTargetX.current = dragStart.current.targetX - (totalDx * 0.015);
+      setTargetX(localTargetX.current);
     };
 
     const handlePointerUp = () => {
+      if (!isDragging.current) return;
       isDragging.current = false;
-      // SNAP TO NEAREST WALL (Detent)
-      // We snap to the nearest 1.5m increment
-      targetX.current = Math.round(targetX.current / 1.5) * 1.5;
+      const projectedX = localTargetX.current + (dragStart.current.velocity * 0.25);
+      localTargetX.current = snapToNearest(projectedX);
+      setTargetX(localTargetX.current);
     };
 
-    window.addEventListener('wheel', handleWheel);
+    window.addEventListener('wheel', handleWheel, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
@@ -84,71 +109,49 @@ export const Scene = () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, []);
+  }, [setTargetX]);
 
   useFrame((_, delta) => {
-    // 1. Damped Spring Math for Camera X
-    const smoothTime = 0.28;
-    cameraX.current = THREE.MathUtils.damp(cameraX.current, targetX.current, smoothTime, delta);
+    // SLOWED DOWN PACING: 0.65s smooth time
+    const smoothTime = 0.65;
+    localCameraX.current = THREE.MathUtils.damp(localCameraX.current, localTargetX.current, smoothTime, delta);
+    setCameraX(localCameraX.current);
 
-    // 2. Move the Camera
-    camera.position.x = cameraX.current;
+    camera.position.x = localCameraX.current;
+    camera.position.y = 1.5;
+    camera.position.z = 5.4;
+    camera.lookAt(localCameraX.current, 1.5, 0); 
 
-    // 3. Update Shader Uniforms
     shaders.current.forEach(shader => {
-      if (shader) shader.uniforms.uCamX.value = cameraX.current; 
+      if (shader) shader.uniforms.uCamX.value = localCameraX.current; 
     });
-
-    // 4. Room Profile Crossfade (The Magic)
-    // If camera is in Room A (x < 0), color is Room A.
-    // If in corridor (0 < x < 3), blend to corridor color.
-    // If in Room B (x > 3), blend to Room B color.
-    const currentWallColor = new THREE.Color();
-    if (cameraX.current < 0) {
-      currentWallColor.lerpColors(roomAColor, corridorColor, Math.min(1, Math.max(0, (cameraX.current + 1) / 1))); 
-      // Simplified: just use Room A color
-      currentWallColor.copy(roomAColor);
-    } else if (cameraX.current > 3) {
-      currentWallColor.copy(roomBColor);
-    } else {
-      // Smooth crossfade through the corridor
-      const t = cameraX.current / 3;
-      currentWallColor.lerpColors(corridorColor, roomBColor, t);
-    }
-    wallMat.color.lerp(currentWallColor, 1 - Math.exp(-delta / 0.5));
   });
 
   return (
     <>
-      {/* 1. The Main Wall */}
+      {/* GLOBAL LIGHTING */}
+      <ambientLight intensity={0.4} color="#FFF6E5" />
+      <directionalLight position={[0, 5, 10]} intensity={0.3} color="#F3EADB" />
+
+      {/* ENVIRONMENT */}
       <mesh position={[0, 1.5, 0]} material={wallMat}>
-        <planeGeometry args={[100, 3, 128, 1]} />
+        <planeGeometry args={[1000, 3, 256, 1]} />
       </mesh>
-
-      {/* 2. The Floor */}
       <mesh position={[0, 0, 5]} rotation={[-Math.PI / 2, 0, 0]} material={floorMat}>
-        <planeGeometry args={[100, 20, 128, 1]} />
+        <planeGeometry args={[1000, 20, 256, 1]} />
       </mesh>
-
-      {/* 3. The Main Ceiling */}
       <mesh position={[0, 3.0, 5]} rotation={[Math.PI / 2, 0, 0]} material={ceilMat}>
-        <planeGeometry args={[100, 20, 128, 1]} />
+        <planeGeometry args={[1000, 20, 256, 1]} />
       </mesh>
 
-      {/* 4. The Corridor Ceiling (Drops down to 2.4m between x=0 and x=3) */}
-      <mesh position={[1.5, 2.4, 5]} rotation={[Math.PI / 2, 0, 0]} material={ceilMat}>
-        <planeGeometry args={[3, 20, 16, 1]} />
-      </mesh>
-      
-      {/* Corridor Drop Walls (Vertical faces of the doorway) */}
-      <mesh position={[0, 2.7, 0]} material={wallMat}>
-        <planeGeometry args={[0.6, 3, 2, 16]} />
-      </mesh>
-      <mesh position={[3, 2.7, 0]} material={wallMat}>
-        <planeGeometry args={[0.6, 3, 2, 16]} />
-      </mesh>
+      {/* ARCHITECTURE: Pilasters every 5.2m */}
+      {BAYS.map((b) => (
+        <mesh key={`pilaster-${b}`} position={[b * WALL_SPAN + (WALL_SPAN / 2), 1.5, 0.05]} material={archMat}>
+          <boxGeometry args={[0.25, 3, 0.1]} />
+        </mesh>
+      ))}
 
-      {/* 5. The Artworks */}
+      {/* ARTWORKS */}
       {ARTWORKS.map((art) => (
         <Artwork key={art.id} art={art} k={k} shaders={shaders} />
       ))}
