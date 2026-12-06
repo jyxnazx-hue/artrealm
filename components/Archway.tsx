@@ -4,38 +4,49 @@ import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 
 interface ArchwayProps {
-  wallSlot: number; // WALLS_PER_ROOM
+  doorwayGlobalWall: number; // roomIndex * 13 + 12
   springWallRef: React.MutableRefObject<number>;
   wallRadius: number;
   wallBayArc: number;
   nextRoomTitle: string;
+  nextRoomEra: string;
+  labelsVisible: boolean;
   onEnter: () => void;
 }
 
 export const Archway: React.FC<ArchwayProps> = ({
-  wallSlot,
+  doorwayGlobalWall,
   springWallRef,
   wallRadius,
   wallBayArc,
   nextRoomTitle,
+  nextRoomEra,
+  labelsVisible,
   onEnter,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const group = groupRef.current;
     if (!group) return;
 
-    const wallOffset = wallSlot - springWallRef.current;
+    const dt = Math.min(delta, 0.05);
+    const wallOffset = doorwayGlobalWall - springWallRef.current;
     const theta = wallOffset * wallBayArc;
-    group.visible = Math.abs(wallOffset) <= 1.8;
+
+    group.visible = Math.abs(wallOffset) <= 2.1;
     if (!group.visible) return;
 
-    const r = wallRadius - 0.1;
+    const r = wallRadius - 0.12;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
-    group.position.y = 1.25;
+    group.position.y = 1.5;
     group.rotation.y = -theta;
+
+    const targetOp = labelsVisible ? 1 : 0;
+    const alpha = 1 - Math.exp(-dt * (labelsVisible ? 10 : 18));
+    labelOpacityRef.current += (targetOp - labelOpacityRef.current) * alpha;
   });
 
   return (
@@ -46,33 +57,70 @@ export const Archway: React.FC<ArchwayProps> = ({
         onEnter();
       }}
     >
-      <mesh position={[-0.64, 0, 0.05]}>
-        <boxGeometry args={[0.2, 2.7, 0.18]} />
-        <meshStandardMaterial color="#BFA988" roughness={0.82} />
+      {/* Left Doorway Pier + Capital & Base */}
+      <group position={[-0.96, 0, 0.1]}>
+        <mesh position={[0, -0.1, 0]}>
+          <boxGeometry args={[0.42, 3.6, 0.48]} />
+          <meshStandardMaterial color="#B7A180" roughness={0.82} />
+        </mesh>
+        <mesh position={[0, 1.76, 0.02]}>
+          <boxGeometry args={[0.52, 0.14, 0.56]} />
+          <meshStandardMaterial color="#CBB898" roughness={0.76} />
+        </mesh>
+        <mesh position={[0, -1.94, 0.02]}>
+          <boxGeometry args={[0.52, 0.18, 0.56]} />
+          <meshStandardMaterial color="#8E7858" roughness={0.86} />
+        </mesh>
+      </group>
+
+      {/* Right Doorway Pier + Capital & Base */}
+      <group position={[0.96, 0, 0.1]}>
+        <mesh position={[0, -0.1, 0]}>
+          <boxGeometry args={[0.42, 3.6, 0.48]} />
+          <meshStandardMaterial color="#B7A180" roughness={0.82} />
+        </mesh>
+        <mesh position={[0, 1.76, 0.02]}>
+          <boxGeometry args={[0.52, 0.14, 0.56]} />
+          <meshStandardMaterial color="#CBB898" roughness={0.76} />
+        </mesh>
+        <mesh position={[0, -1.94, 0.02]}>
+          <boxGeometry args={[0.52, 0.18, 0.56]} />
+          <meshStandardMaterial color="#8E7858" roughness={0.86} />
+        </mesh>
+      </group>
+
+      {/* Deep Molded Stone Lintel & Entablature Spanning the Opening */}
+      <mesh position={[0, 1.88, 0.12]}>
+        <boxGeometry args={[2.44, 0.24, 0.56]} />
+        <meshStandardMaterial color="#C4B08E" roughness={0.78} />
       </mesh>
-      <mesh position={[0.64, 0, 0.05]}>
-        <boxGeometry args={[0.2, 2.7, 0.18]} />
-        <meshStandardMaterial color="#BFA988" roughness={0.82} />
-      </mesh>
-      <mesh position={[0, 1.42, 0.05]}>
-        <boxGeometry args={[1.52, 0.22, 0.22]} />
-        <meshStandardMaterial color="#BFA988" roughness={0.82} />
+      <mesh position={[0, 2.02, 0.14]}>
+        <boxGeometry args={[2.56, 0.1, 0.62]} />
+        <meshStandardMaterial color="#D1C0A2" roughness={0.74} />
       </mesh>
 
-      {/* Warm light spilling from the next room */}
-      <mesh position={[0, -0.02, 0.02]}>
-        <planeGeometry args={[1.08, 2.64]} />
-        <meshBasicMaterial color="#FBF3E2" />
+      {/* Recessed Shaded Threshold Opening (depth reveal between the two piers) */}
+      <mesh position={[0, -0.12, -0.12]}>
+        <planeGeometry args={[1.5, 3.66]} />
+        <meshBasicMaterial color="#4A3D2F" />
       </mesh>
 
+      {/* Soft warm threshold light spilling along the inner floor */}
+      <mesh position={[0, -1.96, 0.12]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[1.5, 0.72]} />
+        <meshBasicMaterial color="#D8C6A8" transparent opacity={0.35} depthWrite={false} />
+      </mesh>
+
+      {/* Destination Gallery Plaque above the Lintel */}
       <Text
-        position={[0, 1.66, 0.06]}
-        fontSize={0.068}
-        color="#F7EFE0"
+        position={[0, 1.62, 0.41]}
+        fontSize={0.056}
+        color="#2A2017"
+        fillOpacity={labelOpacityRef.current}
         anchorX="center"
-        anchorY="bottom"
+        anchorY="middle"
       >
-        {`Enter ${nextRoomTitle} →`}
+        {`${nextRoomTitle} · ${nextRoomEra}`}
       </Text>
     </group>
   );

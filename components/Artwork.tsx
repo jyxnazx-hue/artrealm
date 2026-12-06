@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -12,16 +12,39 @@ interface ArtworkProps {
   wallBayArc: number;
   isWallActive: boolean;
   isHovered: boolean;
+  labelsVisible: boolean;
   onHover: (hovered: boolean) => void;
   onSelectWall: () => void;
 }
 
-// Wider angular spacing inside the 0.55 rad wall bay so 3 works breathe cleanly between the edge pillars
 const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
-  0: -0.168, // Left work
-  1: 0,      // Center anchor work
-  2: 0.168,  // Right work
+  0: -0.168,
+  1: 0,
+  2: 0.168,
 };
+
+const RADIAL_GLOW_VERT = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const RADIAL_GLOW_FRAG = `
+  precision mediump float;
+  varying vec2 vUv;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+
+  void main() {
+    vec2 d = (vUv - 0.5) * 2.0;
+    float r = length(d);
+    // Smooth Gaussian-like radial falloff reaching 0.0 well before quad edges
+    float falloff = pow(clamp(1.0 - r, 0.0, 1.0), 2.8);
+    gl_FragColor = vec4(uColor, falloff * uOpacity);
+  }
+`;
 
 export const Artwork: React.FC<ArtworkProps> = ({
   work,
@@ -31,24 +54,34 @@ export const Artwork: React.FC<ArtworkProps> = ({
   wallBayArc,
   isWallActive,
   isHovered,
+  labelsVisible,
   onHover,
   onSelectWall,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const glowMatRef = useRef<THREE.ShaderMaterial>(null);
   const scaleRef = useRef(1);
+  const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
   const isCenterSlot = work.slotInWall === 1;
-  // Closer eye-level proportions (145cm gallery hang)
   const height = isCenterSlot ? 1.44 : 1.30;
   const width = height * work.aspectRatio;
   const frameBorder = 0.065;
+
+  const glowUniforms = useMemo(
+    () => ({
+      uColor: { value: new THREE.Color(work.glowHex) },
+      uOpacity: { value: 0.16 },
+    }),
+    [work.glowHex]
+  );
 
   useFrame((_, delta) => {
     const group = groupRef.current;
     if (!group) return;
 
     const dt = Math.min(delta, 0.05);
-    const wallOffset = work.wallIndex - springWallRef.current;
+    const wallOffset = work.globalWall - springWallRef.current;
     const theta = wallOffset * wallBayArc + SLOT_OFFSETS[work.slotInWall];
 
     if (isHovered) {
@@ -64,6 +97,18 @@ export const Artwork: React.FC<ArtworkProps> = ({
     const targetScale = isHovered ? 1.06 : isWallActive ? 1.0 : 0.95;
     scaleRef.current += (targetScale - scaleRef.current) * (1 - Math.exp(-dt * 10));
     group.scale.set(scaleRef.current, scaleRef.current, 1);
+
+    if (glowMatRef.current) {
+      const targetGlow = isHovered ? 0.52 : isWallActive ? 0.18 : 0.05;
+      glowMatRef.current.uniforms.uOpacity.value +=
+        (targetGlow - glowMatRef.current.uniforms.uOpacity.value) * (1 - Math.exp(-dt * 10));
+    }
+
+    // Fade labels out rapidly when movement begins; fade in smoothly 150ms after settling
+    const targetLabelOp = labelsVisible ? 1 : 0;
+    const labelRate = labelsVisible ? 9 : 22;
+    labelOpacityRef.current +=
+      (targetLabelOp - labelOpacityRef.current) * (1 - Math.exp(-dt * labelRate));
   });
 
   return (
@@ -83,13 +128,15 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onSelectWall();
       }}
     >
-      {/* Warm plaster spotlight glow directly behind the frame */}
+      {/* Soft radial glow with zero hard edges */}
       <mesh position={[0, 0, -0.015]}>
-        <planeGeometry args={[width + 0.72, height + 0.72]} />
-        <meshBasicMaterial
-          color={work.glowHex}
+        <planeGeometry args={[width + 1.15, height + 1.15]} />
+        <shaderMaterial
+          ref={glowMatRef}
+          uniforms={glowUniforms}
+          vertexShader={RADIAL_GLOW_VERT}
+          fragmentShader={RADIAL_GLOW_FRAG}
           transparent
-          opacity={isHovered ? 0.54 : isWallActive ? 0.16 : 0.05}
           depthWrite={false}
         />
       </mesh>
@@ -112,11 +159,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <meshBasicMaterial color={work.toneHex} />
       </mesh>
 
-      {/* High-contrast espresso gallery placard below the frame */}
+      {/* Wall placard caption (hidden mid-move, fades in 150ms after camera settles) */}
       <Text
         position={[0, -(height * 0.5 + 0.15), 0.04]}
         fontSize={0.054}
         color={isHovered ? '#1B140E' : '#2E241B'}
+        fillOpacity={labelOpacityRef.current}
         anchorX="center"
         anchorY="top"
         maxWidth={width + 0.2}
