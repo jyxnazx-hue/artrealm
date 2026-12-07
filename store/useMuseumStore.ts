@@ -48,6 +48,7 @@ export const ROOM_STRIDE = WALLS_PER_ROOM + 1; // 12 artwork walls + 1 doorway t
 export const WORKS_PER_ROOM = WORKS_PER_WALL * WALLS_PER_ROOM; // 36 works
 export const TOTAL_ROOMS = 14;
 export const TOTAL_ARTWORKS = WORKS_PER_ROOM * TOTAL_ROOMS; // 504 works
+export const MAX_GLOBAL_WALL = (TOTAL_ROOMS - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
 
 export const ROOMS: RoomMeta[] = Array.from({ length: TOTAL_ROOMS }, (_, i) => {
   const theme = ROOM_THEMES[i % ROOM_THEMES.length];
@@ -87,161 +88,111 @@ export function roomToGlobalWall(roomIndex: number, wallIndex = 0): number {
   return roomIndex * ROOM_STRIDE + wallIndex;
 }
 
-export function isDoorwayWall(globalWall: number): boolean {
-  const mod = ((Math.round(globalWall) % ROOM_STRIDE) + ROOM_STRIDE) % ROOM_STRIDE;
-  return mod === WALLS_PER_ROOM;
+/** Snap any continuous gallery position to the nearest valid artwork wall (never stopping inside a doorway) */
+export function snapToValidArtworkWall(rawWall: number, biasDir = 0): number {
+  const clamped = Math.max(0, Math.min(MAX_GLOBAL_WALL, rawWall));
+  const rounded = Math.round(clamped);
+  const room = Math.floor(rounded / ROOM_STRIDE);
+  const local = rounded % ROOM_STRIDE;
+
+  if (local === WALLS_PER_ROOM) {
+    // Landing on a doorway index (12): resolve to the side matching travel direction
+    if (biasDir >= 0 && room < TOTAL_ROOMS - 1) {
+      return (room + 1) * ROOM_STRIDE;
+    }
+    return room * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
+  }
+  return rounded;
+}
+
+/** Compute next/prev artwork wall stepping cleanly over doorway bays */
+export function getAdjacentArtworkWall(currentWall: number, delta: -1 | 1): number {
+  const base = snapToValidArtworkWall(currentWall, delta);
+  const room = Math.floor(base / ROOM_STRIDE);
+  const local = base % ROOM_STRIDE;
+
+  if (delta === 1) {
+    if (local === WALLS_PER_ROOM - 1 && room < TOTAL_ROOMS - 1) {
+      return (room + 1) * ROOM_STRIDE;
+    }
+    return Math.min(MAX_GLOBAL_WALL, base + 1);
+  } else {
+    if (local === 0 && room > 0) {
+      return (room - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
+    }
+    return Math.max(0, base - 1);
+  }
+}
+
+export type MotionMode = 'idle' | 'tween' | 'glide' | 'cruise' | 'settle';
+
+export interface MotionController {
+  mode: MotionMode;
+  position: number;        // Continuous gallery wall coordinate
+  velocity: number;        // Current velocity (walls/sec)
+  targetWall: number;      // Destination artwork wall for tween / settle
+  tweenStartWall: number;  // Origin wall for 850ms ease-in-out step
+  tweenElapsed: number;    // Seconds elapsed in current tween
+  tweenDuration: number;   // 0.85s for single bay, 1.7s for doorway crossing
+  glideInputVel: number;   // Target velocity driven by wheel/trackpad/drag
+  cruiseDir: -1 | 0 | 1;   // Direction for held-key / chained cruise
+  cruiseElapsed: number;   // Seconds elapsed in cruise (for 300ms ease-in)
+}
+
+export function createInitialMotionController(initialWall = 0): MotionController {
+  return {
+    mode: 'idle',
+    position: initialWall,
+    velocity: 0,
+    targetWall: initialWall,
+    tweenStartWall: initialWall,
+    tweenElapsed: 0,
+    tweenDuration: 0.85,
+    glideInputVel: 0,
+    cruiseDir: 0,
+    cruiseElapsed: 0,
+  };
 }
 
 export interface MuseumState {
-  roomIndex: number;
-  targetGlobalWall: number; // Integer artwork wall index in global coordinates
+  /** Single source of truth for both header ("Bay X of 12") and 14-room progress strip */
+  activeGlobalWall: number;
   hoveredWork: ArtworkItem | null;
   isMoving: boolean;
-  isHoldingInput: boolean;
-  lastInputTimestamp: number;
-  jumpFadeActive: boolean; // Used only for non-adjacent room jumps or reduced-motion snaps
+  jumpFadeActive: boolean;
 
   setHoveredWork: (work: ArtworkItem | null) => void;
   setIsMoving: (moving: boolean) => void;
-  setHoldingInput: (holding: boolean) => void;
-  syncRoomFromPosition: (currentGlobalWall: number) => void;
-  stepWall: (delta: -1 | 1, reducedMotion?: boolean) => void;
-  selectWall: (globalWall: number, reducedMotion?: boolean) => void;
-  jumpToRoom: (targetRoom: number, reducedMotion?: boolean) => void;
-}
-
-const MAX_GLOBAL_WALL = (TOTAL_ROOMS - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
-
-function clampToArtworkWall(rawWall: number): number {
-  const clamped = Math.max(0, Math.min(MAX_GLOBAL_WALL, Math.round(rawWall)));
-  const room = Math.floor(clamped / ROOM_STRIDE);
-  const local = clamped % ROOM_STRIDE;
-  if (local === WALLS_PER_ROOM) {
-    return Math.min(MAX_GLOBAL_WALL, room * ROOM_STRIDE + (WALLS_PER_ROOM - 1));
-  }
-  return clamped;
+  syncActiveWall: (rawPosition: number) => void;
+  triggerReducedSnap: (destinationWall: number) => void;
 }
 
 export const useMuseumStore = create<MuseumState>((set, get) => ({
-  roomIndex: 0,
-  targetGlobalWall: 0,
+  activeGlobalWall: 0,
   hoveredWork: null,
   isMoving: false,
-  isHoldingInput: false,
-  lastInputTimestamp: 0,
   jumpFadeActive: false,
 
   setHoveredWork: (work) => set({ hoveredWork: work }),
-  setIsMoving: (moving) => set({ isMoving: moving }),
-  setHoldingInput: (holding) =>
-    set({
-      isHoldingInput: holding,
-      lastInputTimestamp: holding ? performance.now() : get().lastInputTimestamp,
-    }),
 
-  syncRoomFromPosition: (currentGlobalWall) => {
-    const derivedRoom = Math.max(
-      0,
-      Math.min(TOTAL_ROOMS - 1, Math.floor((currentGlobalWall + 0.5) / ROOM_STRIDE))
-    );
-    if (derivedRoom !== get().roomIndex) {
-      set({ roomIndex: derivedRoom });
+  setIsMoving: (moving) => {
+    if (get().isMoving !== moving) {
+      set({ isMoving: moving, hoveredWork: moving ? null : get().hoveredWork });
     }
   },
 
-  stepWall: (delta, reducedMotion = false) => {
-    const { targetGlobalWall } = get();
-    const currentRoom = Math.floor(targetGlobalWall / ROOM_STRIDE);
-    const localWall = targetGlobalWall % ROOM_STRIDE;
-
-    let nextGlobal = targetGlobalWall + delta;
-
-    // Crossing a doorway threshold advances 2 bay units (Wall 12 -> Doorway -> Next Room Wall 1)
-    if (delta === 1 && localWall === WALLS_PER_ROOM - 1 && currentRoom < TOTAL_ROOMS - 1) {
-      nextGlobal = (currentRoom + 1) * ROOM_STRIDE;
-    } else if (delta === -1 && localWall === 0 && currentRoom > 0) {
-      nextGlobal = (currentRoom - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
+  syncActiveWall: (rawPosition) => {
+    const validWall = snapToValidArtworkWall(rawPosition);
+    if (validWall !== get().activeGlobalWall) {
+      set({ activeGlobalWall: validWall });
     }
-
-    nextGlobal = clampToArtworkWall(nextGlobal);
-    if (nextGlobal === targetGlobalWall) return;
-
-    if (reducedMotion) {
-      set({ jumpFadeActive: true, isMoving: true, hoveredWork: null });
-      window.setTimeout(() => {
-        set({
-          targetGlobalWall: nextGlobal,
-          roomIndex: Math.floor(nextGlobal / ROOM_STRIDE),
-        });
-        window.setTimeout(() => {
-          set({ jumpFadeActive: false, isMoving: false });
-        }, 125);
-      }, 125);
-      return;
-    }
-
-    set({
-      targetGlobalWall: nextGlobal,
-      isMoving: true,
-      hoveredWork: null,
-      lastInputTimestamp: performance.now(),
-    });
   },
 
-  selectWall: (globalWall, reducedMotion = false) => {
-    const nextGlobal = clampToArtworkWall(globalWall);
-    if (nextGlobal === get().targetGlobalWall) return;
-
-    if (reducedMotion) {
-      set({ jumpFadeActive: true, isMoving: true, hoveredWork: null });
-      window.setTimeout(() => {
-        set({
-          targetGlobalWall: nextGlobal,
-          roomIndex: Math.floor(nextGlobal / ROOM_STRIDE),
-        });
-        window.setTimeout(() => {
-          set({ jumpFadeActive: false, isMoving: false });
-        }, 125);
-      }, 125);
-      return;
-    }
-
-    set({
-      targetGlobalWall: nextGlobal,
-      isMoving: true,
-      hoveredWork: null,
-      lastInputTimestamp: performance.now(),
-    });
-  },
-
-  jumpToRoom: (targetRoom, reducedMotion = false) => {
-    const { roomIndex } = get();
-    if (targetRoom < 0 || targetRoom >= TOTAL_ROOMS || targetRoom === roomIndex) return;
-
-    const destinationWall = roomToGlobalWall(targetRoom, 0);
-
-    // Adjacent room uses the continuous 1.7s doorway walk-through
-    if (!reducedMotion && Math.abs(targetRoom - roomIndex) === 1) {
-      const entryWall =
-        targetRoom > roomIndex
-          ? roomToGlobalWall(targetRoom, 0)
-          : roomToGlobalWall(targetRoom, WALLS_PER_ROOM - 1);
-      set({
-        targetGlobalWall: entryWall,
-        isMoving: true,
-        hoveredWork: null,
-        lastInputTimestamp: performance.now(),
-      });
-      return;
-    }
-
-    // Distant room jump or reduced-motion: 250ms crossfade
+  triggerReducedSnap: (destinationWall) => {
+    const valid = snapToValidArtworkWall(destinationWall);
     set({ jumpFadeActive: true, isMoving: true, hoveredWork: null });
     window.setTimeout(() => {
-      set({
-        roomIndex: targetRoom,
-        targetGlobalWall: destinationWall,
-      });
+      set({ activeGlobalWall: valid });
       window.setTimeout(() => {
         set({ jumpFadeActive: false, isMoving: false });
       }, 125);

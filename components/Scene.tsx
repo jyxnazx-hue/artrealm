@@ -1,11 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
 import { ContactShadows } from '@react-three/drei';
 import { Leva, useControls } from 'leva';
 import {
   ALL_ARTWORKS,
+  createInitialMotionController,
+  getAdjacentArtworkWall,
   ROOM_STRIDE,
   ROOMS,
+  roomToGlobalWall,
+  snapToValidArtworkWall,
   TOTAL_ARTWORKS,
   TOTAL_ROOMS,
   useMuseumStore,
@@ -17,22 +21,33 @@ import { CameraRig } from './CameraRig';
 import { CurvedWall } from './CurvedWall';
 import { Pillar } from './Pillar';
 
+const RoomPrewarmer: React.FC<{ roomIndex: number }> = ({ roomIndex }) => {
+  const { gl, scene, camera } = useThree();
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      gl.compile(scene, camera);
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [gl, scene, camera, roomIndex]);
+
+  return null;
+};
+
 export const Scene: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const roomIndex = useMuseumStore((s) => s.roomIndex);
-  const targetGlobalWall = useMuseumStore((s) => s.targetGlobalWall);
+  const activeGlobalWall = useMuseumStore((s) => s.activeGlobalWall);
   const hoveredWork = useMuseumStore((s) => s.hoveredWork);
   const isMoving = useMuseumStore((s) => s.isMoving);
   const jumpFadeActive = useMuseumStore((s) => s.jumpFadeActive);
 
   const setHoveredWork = useMuseumStore((s) => s.setHoveredWork);
-  const setHoldingInput = useMuseumStore((s) => s.setHoldingInput);
-  const stepWall = useMuseumStore((s) => s.stepWall);
-  const selectWall = useMuseumStore((s) => s.selectWall);
-  const jumpToRoom = useMuseumStore((s) => s.jumpToRoom);
+  const triggerReducedSnap = useMuseumStore((s) => s.triggerReducedSnap);
 
-  // Reduced motion preference
+  const roomIndex = Math.floor(activeGlobalWall / ROOM_STRIDE);
+  const localWallIndex = activeGlobalWall % ROOM_STRIDE;
+
   const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -42,7 +57,6 @@ export const Scene: React.FC = () => {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Hide debug GUI outside debug mode (?debug or Shift+D)
   const [showDebug, setShowDebug] = useState(() =>
     typeof window !== 'undefined' && window.location.search.includes('debug')
   );
@@ -56,7 +70,6 @@ export const Scene: React.FC = () => {
     return () => window.removeEventListener('keydown', onToggleDebug);
   }, []);
 
-  // Rule 5: Labels fade out when move starts; fade in 150ms after camera settles
   const [labelsVisible, setLabelsVisible] = useState(true);
   useEffect(() => {
     if (isMoving) {
@@ -74,151 +87,295 @@ export const Scene: React.FC = () => {
     {
       wallRadius: { value: 15, min: 11, max: 24, step: 0.5 },
       wallBayArc: { value: 0.55, min: 0.44, max: 0.66, step: 0.01 },
-      smoothTime: { value: 0.38, min: 0.25, max: 0.65, step: 0.01 },
+      smoothTime: { value: 0.38, min: 0.25, max: 0.6, step: 0.01 },
       maxWallsPerSec: { value: 1.85, min: 1.0, max: 2.0, step: 0.05 },
     }
   );
 
-  const springWallRef = useRef(targetGlobalWall);
+  // All 60fps motion refs declared cleanly at the top level of Scene
+  const motionRef = useRef(createInitialMotionController(0));
+  const springWallRef = useRef(0);
   const hoveredAngleRef = useRef<number | null>(null);
   const doorwayLightDipRef = useRef(0);
-  const wheelAccumRef = useRef(0);
-  const wheelHoldTimerRef = useRef<number | null>(null);
-  const heldKeyDirRef = useRef<-1 | 1 | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+  const dragStateRef = useRef<{ active: boolean; lastX: number; lastTime: number }>({
+    active: false,
+    lastX: 0,
+    lastTime: 0,
+  });
 
-  const localWallIndex = targetGlobalWall % ROOM_STRIDE;
-  const roomMeta = ROOMS[roomIndex] ?? ROOMS[0];
-
-  // Windowing across continuous globalWall coordinate (renders adjacent room's edge wall across doorway)
-  const windowedWorks = useMemo(
-    () => ALL_ARTWORKS.filter((w) => Math.abs(w.globalWall - targetGlobalWall) <= 2),
-    [targetGlobalWall]
-  );
-
-  // Visible architectural pilasters (excluding the doorway opening where stone piers stand)
-  const visiblePillars = useMemo(() => {
-    const edges: number[] = [];
-    const center = Math.round(targetGlobalWall);
-    for (let w = center - 2; w <= center + 2; w++) {
-      const leftEdge = w - 0.5;
-      const rightEdge = w + 0.5;
-      const mod = ((w % ROOM_STRIDE) + ROOM_STRIDE) % ROOM_STRIDE;
-      // Skip edges directly adjacent to the doorway opening (mod === 12)
-      if (mod !== WALLS_PER_ROOM && !edges.includes(leftEdge)) edges.push(leftEdge);
-      if (mod !== WALLS_PER_ROOM - 1 && mod !== WALLS_PER_ROOM && !edges.includes(rightEdge)) {
-        edges.push(rightEdge);
-      }
-    }
-    return edges;
-  }, [targetGlobalWall]);
-
-  // Visible doorway portals near the current position
-  const visibleDoorways = useMemo(() => {
-    const portals: { doorwayGlobalWall: number; nextRoomIndex: number }[] = [];
-    for (let r = 0; r < TOTAL_ROOMS - 1; r++) {
-      const dWall = r * ROOM_STRIDE + WALLS_PER_ROOM;
-      if (Math.abs(dWall - targetGlobalWall) <= 2.5) {
-        portals.push({ doorwayGlobalWall: dWall, nextRoomIndex: r + 1 });
-      }
-    }
-    return portals;
-  }, [targetGlobalWall]);
-
-  const activeWallWorks = useMemo(
-    () => ALL_ARTWORKS.filter((w) => w.globalWall === targetGlobalWall),
-    [targetGlobalWall]
-  );
-  const displayWork = hoveredWork ?? activeWallWorks[1] ?? activeWallWorks[0];
-
-  // Continuous chained keyboard holding (ArrowLeft / ArrowRight)
   useEffect(() => {
-    let holdInterval: number | null = null;
+    if (!hoveredWork) {
+      hoveredAngleRef.current = null;
+    }
+  }, [hoveredWork]);
 
-    const clearHold = () => {
-      heldKeyDirRef.current = null;
-      setHoldingInput(false);
-      if (holdInterval !== null) {
-        window.clearInterval(holdInterval);
-        holdInterval = null;
+  const requestStep = useCallback(
+    (delta: -1 | 1) => {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
       }
-    };
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault();
-      const dir: -1 | 1 = e.key === 'ArrowRight' ? 1 : -1;
+      const m = motionRef.current;
+      const baseWall = m.mode === 'tween' || m.mode === 'settle' ? m.targetWall : m.position;
+      const nextWall = getAdjacentArtworkWall(baseWall, delta);
 
-      if (heldKeyDirRef.current === dir) return;
-      clearHold();
+      if (reducedMotion) {
+        m.position = nextWall;
+        m.targetWall = nextWall;
+        m.velocity = 0;
+        m.mode = 'idle';
+        triggerReducedSnap(nextWall);
+        return;
+      }
 
-      heldKeyDirRef.current = dir;
-      setHoldingInput(true);
-      stepWall(dir, reducedMotion);
+      if (Math.abs(nextWall - m.position) < 0.01) return;
 
-      holdInterval = window.setInterval(() => {
-        if (heldKeyDirRef.current !== null) {
-          stepWall(heldKeyDirRef.current, reducedMotion);
-        }
-      }, 420);
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
       if (
-        (e.key === 'ArrowLeft' && heldKeyDirRef.current === -1) ||
-        (e.key === 'ArrowRight' && heldKeyDirRef.current === 1)
+        m.mode === 'tween' &&
+        m.tweenElapsed > 0.14 &&
+        Math.sign(m.targetWall - m.position) === delta
       ) {
-        clearHold();
+        m.mode = 'cruise';
+        m.cruiseDir = delta;
+        m.cruiseElapsed = 0.3;
+        m.targetWall = nextWall;
+
+        settleTimerRef.current = window.setTimeout(() => {
+          m.targetWall = snapToValidArtworkWall(m.position + delta * 0.35, delta);
+          m.mode = 'settle';
+        }, 320);
+        return;
       }
-    };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', clearHold);
-    return () => {
-      clearHold();
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', clearHold);
-    };
-  }, [reducedMotion, setHoldingInput, stepWall]);
+      const span = Math.abs(nextWall - m.position);
+      m.mode = 'tween';
+      m.tweenStartWall = m.position;
+      m.targetWall = nextWall;
+      m.tweenElapsed = 0;
+      m.tweenDuration = span > 1.4 ? 1.7 : 0.85;
+    },
+    [reducedMotion, triggerReducedSnap]
+  );
 
-  // Trackpad & mouse wheel chained stepping
+  const requestGoToWall = useCallback(
+    (destinationWall: number) => {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+      }
+
+      const target = snapToValidArtworkWall(destinationWall);
+      const m = motionRef.current;
+      const dist = Math.abs(target - m.position);
+
+      if (reducedMotion || dist > 2.5) {
+        m.position = target;
+        m.targetWall = target;
+        m.velocity = 0;
+        m.mode = 'idle';
+        triggerReducedSnap(target);
+        return;
+      }
+
+      if (dist < 0.01) return;
+
+      m.mode = 'tween';
+      m.tweenStartWall = m.position;
+      m.targetWall = target;
+      m.tweenElapsed = 0;
+      m.tweenDuration = dist > 1.4 ? 1.7 : 0.85;
+    },
+    [reducedMotion, triggerReducedSnap]
+  );
+
+  const schedulePostGlideSettle = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    settleTimerRef.current = window.setTimeout(() => {
+      const m = motionRef.current;
+      if (m.mode === 'glide') {
+        const bias = Math.sign(m.velocity || m.glideInputVel);
+        m.glideInputVel = 0;
+        m.targetWall = snapToValidArtworkWall(m.position + m.velocity * 0.12, bias);
+        m.mode = 'settle';
+      }
+      settleTimerRef.current = null;
+    }, 150);
+  }, []);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      wheelAccumRef.current += delta;
-      setHoldingInput(true);
+      const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (Math.abs(rawDelta) < 0.5) return;
 
-      if (Math.abs(wheelAccumRef.current) >= 95) {
-        const dir: -1 | 1 = wheelAccumRef.current > 0 ? 1 : -1;
-        wheelAccumRef.current = 0;
-        stepWall(dir, reducedMotion);
+      if (reducedMotion) {
+        requestStep(rawDelta > 0 ? 1 : -1);
+        return;
       }
 
-      if (wheelHoldTimerRef.current) window.clearTimeout(wheelHoldTimerRef.current);
-      wheelHoldTimerRef.current = window.setTimeout(() => {
-        wheelAccumRef.current = 0;
-        setHoldingInput(false);
-      }, 240);
+      const m = motionRef.current;
+      const scale = e.deltaMode === 1 ? 0.18 : 0.0085;
+      const impulse = rawDelta * scale;
+
+      if (m.mode !== 'glide') {
+        m.mode = 'glide';
+        m.glideInputVel = m.velocity;
+      }
+
+      m.glideInputVel = Math.max(
+        -maxWallsPerSec,
+        Math.min(maxWallsPerSec, m.glideInputVel * 0.65 + impulse)
+      );
+
+      schedulePostGlideSettle();
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', onWheel);
-      if (wheelHoldTimerRef.current) window.clearTimeout(wheelHoldTimerRef.current);
+      if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
-  }, [reducedMotion, setHoldingInput, stepWall]);
+  }, [maxWallsPerSec, reducedMotion, requestStep, schedulePostGlideSettle]);
+
+  useEffect(() => {
+    let heldDir: -1 | 1 | null = null;
+    let holdPromoteTimer: number | null = null;
+
+    const releaseKey = () => {
+      if (holdPromoteTimer !== null) {
+        window.clearTimeout(holdPromoteTimer);
+        holdPromoteTimer = null;
+      }
+      if (heldDir !== null) {
+        const dir = heldDir;
+        heldDir = null;
+        const m = motionRef.current;
+        if (m.mode === 'cruise') {
+          m.targetWall = snapToValidArtworkWall(m.position + dir * 0.25, dir);
+          m.mode = 'settle';
+        }
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      if (e.repeat) return;
+
+      const dir: -1 | 1 = e.key === 'ArrowRight' ? 1 : -1;
+      releaseKey();
+      heldDir = dir;
+
+      requestStep(dir);
+
+      holdPromoteTimer = window.setTimeout(() => {
+        if (heldDir === dir && !reducedMotion) {
+          const m = motionRef.current;
+          m.mode = 'cruise';
+          m.cruiseDir = dir;
+          m.cruiseElapsed = 0.22;
+        }
+      }, 260);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (
+        (e.key === 'ArrowLeft' && heldDir === -1) ||
+        (e.key === 'ArrowRight' && heldDir === 1)
+      ) {
+        releaseKey();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', releaseKey);
+    return () => {
+      releaseKey();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseKey);
+    };
+  }, [reducedMotion, requestStep]);
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    dragStateRef.current = { active: true, lastX: e.clientX, lastTime: performance.now() };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    const drag = dragStateRef.current;
+    if (!drag.active) return;
+
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - drag.lastTime) / 1000);
+    const dx = e.clientX - drag.lastX;
+    drag.lastX = e.clientX;
+    drag.lastTime = now;
+
+    if (reducedMotion) return;
+
+    const m = motionRef.current;
+    m.mode = 'glide';
+    const dragVel = -dx / 380 / dt;
+    m.glideInputVel = Math.max(-maxWallsPerSec, Math.min(maxWallsPerSec, dragVel * 0.55));
+  };
+
+  const handlePointerUp = () => {
+    if (!dragStateRef.current.active) return;
+    dragStateRef.current.active = false;
+    schedulePostGlideSettle();
+  };
+
+  const roomMeta = ROOMS[roomIndex] ?? ROOMS[0];
+
+  const windowedWorks = useMemo(
+    () => ALL_ARTWORKS.filter((w) => Math.abs(w.globalWall - activeGlobalWall) <= 3),
+    [activeGlobalWall]
+  );
+
+  const visiblePillars = useMemo(() => {
+    const edges = new Set<number>();
+    const isDoorwayIndex = (bayIdx: number) =>
+      bayIdx >= 0 && bayIdx % ROOM_STRIDE === WALLS_PER_ROOM;
+
+    for (let w = activeGlobalWall - 2; w <= activeGlobalWall + 2; w++) {
+      if (w < 0 || isDoorwayIndex(w)) continue;
+      if (!isDoorwayIndex(w - 1)) edges.add(w - 0.5);
+      if (!isDoorwayIndex(w + 1)) edges.add(w + 0.5);
+    }
+    return Array.from(edges);
+  }, [activeGlobalWall]);
+
+  const visibleDoorways = useMemo(() => {
+    const portals: { doorwayGlobalWall: number; nextRoomIndex: number }[] = [];
+    for (let r = 0; r < TOTAL_ROOMS - 1; r++) {
+      const dWall = r * ROOM_STRIDE + WALLS_PER_ROOM;
+      if (Math.abs(dWall - activeGlobalWall) <= 3) {
+        portals.push({ doorwayGlobalWall: dWall, nextRoomIndex: r + 1 });
+      }
+    }
+    return portals;
+  }, [activeGlobalWall]);
+
+  const activeWallWorks = useMemo(
+    () => ALL_ARTWORKS.filter((w) => w.globalWall === activeGlobalWall),
+    [activeGlobalWall]
+  );
+  const displayWork = hoveredWork ?? activeWallWorks[1] ?? activeWallWorks[0];
 
   const hasNextRoom = roomIndex < TOTAL_ROOMS - 1;
   const hasPrevRoom = roomIndex > 0;
   const isAtRoomEnd = localWallIndex === WALLS_PER_ROOM - 1 && hasNextRoom;
   const isAtRoomStart = localWallIndex === 0 && hasPrevRoom;
 
-  // Rule 4: Destination label before a room boundary ("Next room · 1874–1876 ->")
   const nextButtonLabel = isAtRoomEnd
     ? `Next room · ${ROOMS[roomIndex + 1].era} →`
     : 'Next wall →';
@@ -230,6 +387,10 @@ export const Scene: React.FC = () => {
   return (
     <div
       ref={containerRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerUp}
       style={{
         position: 'fixed',
         inset: 0,
@@ -237,6 +398,7 @@ export const Scene: React.FC = () => {
         height: '100dvh',
         overflow: 'hidden',
         background: '#2D241C',
+        cursor: 'grab',
       }}
     >
       <Leva
@@ -264,7 +426,10 @@ export const Scene: React.FC = () => {
         <hemisphereLight args={['#FFF6E5', '#5C4B38', 1.35]} />
         <directionalLight position={[0, 4.5, 4]} intensity={0.85} color="#FFF3DC" />
 
+        <RoomPrewarmer roomIndex={roomIndex} />
+
         <CameraRig
+          motionRef={motionRef}
           springWallRef={springWallRef}
           doorwayLightDipRef={doorwayLightDipRef}
           smoothTime={smoothTime}
@@ -296,11 +461,11 @@ export const Scene: React.FC = () => {
             hoveredAngleRef={hoveredAngleRef}
             wallRadius={wallRadius}
             wallBayArc={wallBayArc}
-            isWallActive={work.globalWall === targetGlobalWall && !isMoving}
+            isWallActive={work.globalWall === activeGlobalWall && !isMoving}
             isHovered={hoveredWork?.id === work.id && !isMoving}
             labelsVisible={labelsVisible}
             onHover={(h) => setHoveredWork(h ? work : null)}
-            onSelectWall={() => selectWall(work.globalWall, reducedMotion)}
+            onSelectWall={() => requestGoToWall(work.globalWall)}
           />
         ))}
 
@@ -314,7 +479,7 @@ export const Scene: React.FC = () => {
             nextRoomTitle={ROOMS[nextRoomIndex].title}
             nextRoomEra={ROOMS[nextRoomIndex].era}
             labelsVisible={labelsVisible}
-            onEnter={() => stepWall(1, reducedMotion)}
+            onEnter={() => requestStep(1)}
           />
         ))}
 
@@ -328,7 +493,6 @@ export const Scene: React.FC = () => {
         />
       </Canvas>
 
-      {/* 250ms crossfade used only for reduced-motion or distant room jumps */}
       <div
         aria-hidden="true"
         style={{
@@ -342,7 +506,6 @@ export const Scene: React.FC = () => {
         }}
       />
 
-      {/* Top Orientation Pill (original museum copy) */}
       <div
         style={{
           position: 'fixed',
@@ -359,10 +522,10 @@ export const Scene: React.FC = () => {
         }}
       >
         <strong>{roomMeta.title}</strong> · {roomMeta.era} — Bay {localWallIndex + 1} of{' '}
-        {WALLS_PER_ROOM} · {TOTAL_ARTWORKS} Works
+        {WALLS_PER_ROOM}
+        {showDebug ? ` · Scale test: ${TOTAL_ARTWORKS} works` : ''}
       </div>
 
-      {/* Bottom Navigation & Room Rail */}
       {displayWork && (
         <div
           style={{
@@ -385,7 +548,7 @@ export const Scene: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
             <button
               type="button"
-              onClick={() => stepWall(-1, reducedMotion)}
+              onClick={() => requestStep(-1)}
               disabled={roomIndex === 0 && localWallIndex === 0}
               style={{
                 background: 'none',
@@ -409,13 +572,13 @@ export const Scene: React.FC = () => {
             >
               <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{displayWork.title}</div>
               <div style={{ fontSize: '11.5px', fontStyle: 'italic', color: '#685B4A' }}>
-                {displayWork.artist}, {displayWork.year} · Use ← → or scroll to walk
+                {displayWork.artist}, {displayWork.year} · Glide or use ← → to walk
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => stepWall(1, reducedMotion)}
+              onClick={() => requestStep(1)}
               disabled={roomIndex === TOTAL_ROOMS - 1 && localWallIndex === WALLS_PER_ROOM - 1}
               style={{
                 background: 'none',
@@ -430,13 +593,12 @@ export const Scene: React.FC = () => {
             </button>
           </div>
 
-          {/* 14-Gallery Selector Rail */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             {ROOMS.map((r) => (
               <button
                 key={r.index}
                 type="button"
-                onClick={() => jumpToRoom(r.index, reducedMotion)}
+                onClick={() => requestGoToWall(roomToGlobalWall(r.index, 0))}
                 title={`${r.title} (${r.era})`}
                 style={{
                   width: r.index === roomIndex ? '20px' : '10px',

@@ -2,12 +2,16 @@ import React, { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  MAX_GLOBAL_WALL,
+  type MotionController,
   ROOM_STRIDE,
+  snapToValidArtworkWall,
   useMuseumStore,
   WALLS_PER_ROOM,
 } from '../store/useMuseumStore';
 
 interface CameraRigProps {
+  motionRef: React.MutableRefObject<MotionController>;
   springWallRef: React.MutableRefObject<number>;
   doorwayLightDipRef: React.MutableRefObject<number>;
   smoothTime: number;
@@ -19,128 +23,176 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Exact cubic-bezier(0.45, 0.05, 0.2, 1) evaluator for 850ms steps */
+function evalCubicBezierEase(t: number): number {
+  const u = Math.max(0, Math.min(1, t));
+  if (u === 0 || u === 1) return u;
+
+  const p1x = 0.45;
+  const p1y = 0.05;
+  const p2x = 0.2;
+  const p2y = 1.0;
+
+  const sampleX = (s: number) =>
+    3 * (1 - s) * (1 - s) * s * p1x + 3 * (1 - s) * s * s * p2x + s * s * s;
+  const sampleY = (s: number) =>
+    3 * (1 - s) * (1 - s) * s * p1y + 3 * (1 - s) * s * s * p2y + s * s * s;
+
+  // Binary search parameter s for x(s) = u
+  let lo = 0;
+  let hi = 1;
+  let s = u;
+  for (let i = 0; i < 14; i++) {
+    s = 0.5 * (lo + hi);
+    if (sampleX(s) < u) lo = s;
+    else hi = s;
+  }
+  return sampleY(s);
+}
+
 export const CameraRig: React.FC<CameraRigProps> = ({
+  motionRef,
   springWallRef,
   doorwayLightDipRef,
   smoothTime,
   maxWallsPerSec,
 }) => {
-  const velocityRef = useRef(0);
-  const moveStartTimeRef = useRef<number | null>(null);
   const lookAtTarget = useRef(new THREE.Vector3(0, 1.5, 0));
 
-  useFrame(({ camera, pointer }, delta) => {
-    const dt = Math.min(delta, 0.05);
-    const now = performance.now();
+  useFrame(({ camera, pointer }, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
     const state = useMuseumStore.getState();
+    const m = motionRef.current;
 
-    // If a distant jump just occurred, snap cleanly
-    if (state.jumpFadeActive && Math.abs(springWallRef.current - state.targetGlobalWall) > 3) {
-      springWallRef.current = state.targetGlobalWall;
-      velocityRef.current = 0;
-      moveStartTimeRef.current = null;
+    // Handle reduced-motion or distant room jump sync
+    if (state.jumpFadeActive) {
+      m.position = state.activeGlobalWall;
+      m.targetWall = state.activeGlobalWall;
+      m.velocity = 0;
+      m.mode = 'idle';
     }
 
-    const pos = springWallRef.current;
-    const target = state.targetGlobalWall;
-    const dist = target - pos;
-    const absDist = Math.abs(dist);
-    const dir = Math.sign(dist);
-
-    // Distance to nearest doorway boundary (roomIndex * 13 + 12)
-    const nearestRoom = Math.floor((pos + 0.5) / ROOM_STRIDE);
+    // Distance to nearest doorway bay (roomIndex * 13 + 12)
+    const nearestRoom = Math.floor((m.position + 0.5) / ROOM_STRIDE);
     const nearestDoorway = nearestRoom * ROOM_STRIDE + WALLS_PER_ROOM;
-    const distToDoorway = Math.abs(pos - nearestDoorway);
+    const distToDoorway = Math.abs(m.position - nearestDoorway);
+    // 1.0 at doorway center, tapering smoothly to 0.0 at adjacent artwork bays
+    const doorwayBell = 1 - smoothstep(0.0, 0.85, distToDoorway);
 
-    // Determine if we are actively crossing a doorway threshold (2-bay span: Wall 12 -> Doorway -> Next Wall 1)
-    const isCrossingDoorway =
-      distToDoorway < 1.15 &&
-      Math.sign(nearestDoorway - pos) === dir &&
-      absDist > 0.35;
+    // 1. DISCRETE STEP TWEEN (850ms ease-in-out or 1.7s doorway walk-through)
+    if (m.mode === 'tween') {
+      const prevPos = m.position;
+      // Modulate time progression inside doorway piers so camera slows to ~55% speed
+      const isDoorwayCrossing = m.tweenDuration > 1.2;
+      const speedMod = isDoorwayCrossing ? 1 - 0.45 * doorwayBell : 1.0;
 
-    // Determine if input is chained (held key, repeated clicks while moving, or active scroll within 260ms)
-    const recentlyTriggered = now - state.lastInputTimestamp < 260;
-    const isChained =
-      (state.isHoldingInput || (recentlyTriggered && absDist > 0.75)) && !isCrossingDoorway;
+      m.tweenElapsed = Math.min(m.tweenDuration, m.tweenElapsed + dt * speedMod);
+      const progress = m.tweenElapsed / m.tweenDuration;
+      const eased = evalCubicBezierEase(progress);
 
-    if (absDist > 0.002 || Math.abs(velocityRef.current) > 0.004) {
-      if (moveStartTimeRef.current === null) {
-        moveStartTimeRef.current = now;
+      m.position = m.tweenStartWall + (m.targetWall - m.tweenStartWall) * eased;
+      m.velocity = dt > 0 ? (m.position - prevPos) / dt : 0;
+
+      if (progress >= 1 - 1e-4) {
+        m.position = m.targetWall;
+        m.velocity = 0;
+        m.mode = 'idle';
       }
+    }
 
-      const elapsedSec = (now - moveStartTimeRef.current) / 1000;
+    // 2. CONTINUOUS TRACKPAD / WHEEL / DRAG GLIDE (zero detents while scrolling)
+    else if (m.mode === 'glide') {
+      // Slow glide speed smoothly to ~55% when passing through doorway piers
+      const doorwayFactor = 1 - 0.45 * doorwayBell;
+      const targetVel = THREE.MathUtils.clamp(
+        m.glideInputVel * doorwayFactor,
+        -maxWallsPerSec,
+        maxWallsPerSec
+      );
 
-      if (isCrossingDoorway) {
-        // Rule 3: 1.7s total crossing across 2 bay units (~1.18 walls/s avg), slowing to ~55% inside doorway
-        const doorwayBell = 1 - smoothstep(0.0, 0.72, distToDoorway); // 1 at doorway center, 0 outside
-        const baseCrossSpeed = 1.38;
-        const modulatedSpeed = baseCrossSpeed * (1 - 0.45 * doorwayBell); // 55% speed inside doorway
-        const desiredVel = dir * modulatedSpeed;
-        const steerAlpha = 1 - Math.exp(-dt / 0.14);
-        velocityRef.current += (desiredVel - velocityRef.current) * steerAlpha;
-        springWallRef.current += velocityRef.current * dt;
-      } else if (isChained) {
-        // Rule 2: Ease in over 300ms, cruise steadily at ~0.78 walls/s (~4 m/s), no pulsing to zero
-        const easeIn = smoothstep(0.0, 0.3, elapsedSec);
-        const cruiseSpeed = 0.78;
-        const desiredVel = dir * cruiseSpeed * easeIn;
-        const steerAlpha = 1 - Math.exp(-dt / 0.14);
-        velocityRef.current += (desiredVel - velocityRef.current) * steerAlpha;
-        springWallRef.current += velocityRef.current * dt;
-      } else {
-        // Rule 1: Critically damped spring (smoothTime ~0.4s -> ~850ms single step) + max speed clamp (< 2 walls/s)
-        const omega = 2.0 / Math.max(0.15, smoothTime);
+      // Frame-rate-independent delta-time damping (lambda = 8.5)
+      const dampAlpha = 1 - Math.exp(-8.5 * dt);
+      m.velocity += (targetVel - m.velocity) * dampAlpha;
+      m.position += m.velocity * dt;
+
+      // Soft boundary resistance at start of Gallery 01 and end of Gallery 14
+      if (m.position < 0) {
+        m.position = 0;
+        m.velocity = 0;
+      } else if (m.position > MAX_GLOBAL_WALL) {
+        m.position = MAX_GLOBAL_WALL;
+        m.velocity = 0;
+      }
+    }
+
+    // 3. CHAINED CRUISE (held arrow key / continuous button hold: 300ms ease-in, steady ~4 m/s)
+    else if (m.mode === 'cruise') {
+      m.cruiseElapsed += dt;
+      const easeIn = smoothstep(0.0, 0.3, m.cruiseElapsed);
+      const doorwayFactor = 1 - 0.45 * doorwayBell;
+      const cruiseSpeed = 0.82 * easeIn * doorwayFactor;
+      const targetVel = m.cruiseDir * cruiseSpeed;
+
+      const dampAlpha = 1 - Math.exp(-8.0 * dt);
+      m.velocity += (targetVel - m.velocity) * dampAlpha;
+      m.position += m.velocity * dt;
+
+      if (m.position <= 0 || m.position >= MAX_GLOBAL_WALL) {
+        m.position = THREE.MathUtils.clamp(m.position, 0, MAX_GLOBAL_WALL);
+        m.velocity = 0;
+        m.mode = 'idle';
+      }
+    }
+
+    // 4. POST-GLIDE / POST-CRUISE ANALYTICAL SMOOTHDAMP SETTLE (150ms after input stops)
+    else if (m.mode === 'settle') {
+      const dist = m.targetWall - m.position;
+      if (Math.abs(dist) > 0.0012 || Math.abs(m.velocity) > 0.004) {
+        const st = Math.max(0.15, smoothTime);
+        const omega = 2.0 / st;
         const x = omega * dt;
         const exp = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
-        const change = pos - target;
-        const temp = (velocityRef.current + omega * change) * dt;
-        let nextVel = (velocityRef.current - omega * temp) * exp;
 
-        // Clamp peak speed so a flick never exceeds maxWallsPerSec (< 2 walls/s)
-        if (Math.abs(nextVel) > maxWallsPerSec) {
-          nextVel = Math.sign(nextVel) * maxWallsPerSec;
+        let change = m.position - m.targetWall;
+        const maxChange = maxWallsPerSec * st;
+        change = THREE.MathUtils.clamp(change, -maxChange, maxChange);
+        const clampedTarget = m.position - change;
+
+        const temp = (m.velocity + omega * change) * dt;
+        m.velocity = (m.velocity - omega * temp) * exp;
+        let nextPos = clampedTarget + (change + temp) * exp;
+
+        // Prevent overshoot so arrival settles cleanly on the bay
+        if ((m.targetWall - m.position > 0) === (nextPos > m.targetWall)) {
+          nextPos = m.targetWall;
+          m.velocity = 0;
         }
-
-        velocityRef.current = nextVel;
-        springWallRef.current += velocityRef.current * dt;
-      }
-
-      if (!state.isMoving) {
-        state.setIsMoving(true);
-      }
-    } else {
-      // Settled on target wall
-      springWallRef.current = target;
-      velocityRef.current = 0;
-      moveStartTimeRef.current = null;
-      if (state.isMoving) {
-        state.setIsMoving(false);
+        m.position = nextPos;
+      } else {
+        m.position = m.targetWall;
+        m.velocity = 0;
+        m.mode = 'idle';
       }
     }
 
-    // Keep roomIndex synchronized seamlessly as camera passes through doorway center
-    state.syncRoomFromPosition(springWallRef.current);
+    // Sync shared wall ref & doorway light dip (max 20% shadow dip inside piers)
+    springWallRef.current = m.position;
+    doorwayLightDipRef.current = doorwayBell * 0.2;
 
-    // Rule 3: Light dip max 20%, tied smoothly to proximity to the doorway piers
-    const doorwayProximity = 1 - smoothstep(0.12, 0.85, distToDoorway);
-    doorwayLightDipRef.current = doorwayProximity * 0.2;
+    // Update single-source-of-truth integer bay & movement state (zero per-frame setState)
+    const movingNow = m.mode !== 'idle';
+    state.setIsMoving(movingNow);
+    state.syncActiveWall(snapToValidArtworkWall(m.position, Math.sign(m.velocity)));
 
-    // Stationary camera at [0, 1.5, 6.4] with gentle doorway Z-step & pointer parallax
+    // Steady lateral camera path at [0, 1.5, 6.4] (no Z-zoom bounce) + delta-time pointer parallax
     const perspCam = camera as THREE.PerspectiveCamera;
-    const targetZ = 6.4 - doorwayProximity * 1.15;
-    const targetFov = 41 + doorwayProximity * 5.5;
-    const targetX = pointer.x * 0.15;
-    const targetY = 1.5 + pointer.y * 0.06;
+    const targetX = pointer.x * 0.14;
+    const targetY = 1.5 + pointer.y * 0.055;
+    const camDamp = 1 - Math.exp(-8.0 * dt);
 
-    const camAlpha = 1 - Math.exp(-dt * 6.5);
-    perspCam.position.x += (targetX - perspCam.position.x) * camAlpha;
-    perspCam.position.y += (targetY - perspCam.position.y) * camAlpha;
-    perspCam.position.z += (targetZ - perspCam.position.z) * camAlpha;
-
-    if (Math.abs(perspCam.fov - targetFov) > 0.05) {
-      perspCam.fov += (targetFov - perspCam.fov) * camAlpha;
-      perspCam.updateProjectionMatrix();
-    }
+    perspCam.position.x += (targetX - perspCam.position.x) * camDamp;
+    perspCam.position.y += (targetY - perspCam.position.y) * camDamp;
+    perspCam.position.z += (6.4 - perspCam.position.z) * camDamp;
 
     lookAtTarget.current.set(targetX * 0.35, 1.5, 0);
     perspCam.lookAt(lookAtTarget.current);

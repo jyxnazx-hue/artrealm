@@ -40,7 +40,6 @@ const RADIAL_GLOW_FRAG = `
   void main() {
     vec2 d = (vUv - 0.5) * 2.0;
     float r = length(d);
-    // Smooth Gaussian-like radial falloff reaching 0.0 well before quad edges
     float falloff = pow(clamp(1.0 - r, 0.0, 1.0), 2.8);
     gl_FragColor = vec4(uColor, falloff * uOpacity);
   }
@@ -60,6 +59,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
 }) => {
   const groupRef = useRef<THREE.Group>(null);
   const glowMatRef = useRef<THREE.ShaderMaterial>(null);
+  const textRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const scaleRef = useRef(1);
   const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
@@ -104,11 +104,15 @@ export const Artwork: React.FC<ArtworkProps> = ({
         (targetGlow - glowMatRef.current.uniforms.uOpacity.value) * (1 - Math.exp(-dt * 10));
     }
 
-    // Fade labels out rapidly when movement begins; fade in smoothly 150ms after settling
+    // Mutate Troika Text fillOpacity directly in useFrame so post-settle fade-in always renders
     const targetLabelOp = labelsVisible ? 1 : 0;
     const labelRate = labelsVisible ? 9 : 22;
     labelOpacityRef.current +=
       (targetLabelOp - labelOpacityRef.current) * (1 - Math.exp(-dt * labelRate));
+
+    if (textRef.current) {
+      textRef.current.fillOpacity = labelOpacityRef.current;
+    }
   });
 
   return (
@@ -161,10 +165,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
       {/* Wall placard caption (hidden mid-move, fades in 150ms after camera settles) */}
       <Text
+        ref={textRef}
         position={[0, -(height * 0.5 + 0.15), 0.04]}
         fontSize={0.054}
         color={isHovered ? '#1B140E' : '#2E241B'}
-        fillOpacity={labelOpacityRef.current}
+        fillOpacity={labelsVisible ? 1 : 0}
         anchorX="center"
         anchorY="top"
         maxWidth={width + 0.2}
