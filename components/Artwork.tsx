@@ -23,6 +23,10 @@ const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
   2: 0.168,
 };
 
+// Editorial museum serif font (EB Garamond) for Troika <Text>
+const SERIF_FONT_URL =
+  'https://cdn.jsdelivr.net/fontsource/fonts/eb-garamond@latest/latin-500-normal.woff';
+
 const RADIAL_GLOW_VERT = `
   varying vec2 vUv;
   void main() {
@@ -59,14 +63,28 @@ export const Artwork: React.FC<ArtworkProps> = ({
 }) => {
   const groupRef = useRef<THREE.Group>(null);
   const glowMatRef = useRef<THREE.ShaderMaterial>(null);
-  const textRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
+  const cardBgMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const cardBorderMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const titleTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
+  const metaTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
+
   const scaleRef = useRef(1);
   const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
   const isCenterSlot = work.slotInWall === 1;
-  const height = isCenterSlot ? 1.44 : 1.30;
+  const height = isCenterSlot ? 1.42 : 1.28;
   const width = height * work.aspectRatio;
-  const frameBorder = 0.065;
+
+  // Thinner walnut frame + visible warm cream mat + delicate gilt inner lip
+  const matMargin = 0.055;
+  const frameBorder = 0.034;
+  const outerW = width + (matMargin + frameBorder) * 2;
+  const outerH = height + (matMargin + frameBorder) * 2;
+
+  // Wall label card dimensions beneath the frame
+  const cardWidth = Math.min(Math.max(width * 0.78, 0.96), 1.36);
+  const cardHeight = 0.21;
+  const cardY = -(outerH * 0.5 + 0.19);
 
   const glowUniforms = useMemo(
     () => ({
@@ -88,13 +106,13 @@ export const Artwork: React.FC<ArtworkProps> = ({
       hoveredAngleRef.current = theta;
     }
 
-    const r = wallRadius - 0.11 - (isHovered ? 0.09 : 0);
+    const r = wallRadius - 0.1 - (isHovered ? 0.085 : 0);
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
-    group.position.y = 1.56;
+    group.position.y = 1.54;
     group.rotation.y = -theta;
 
-    const targetScale = isHovered ? 1.06 : isWallActive ? 1.0 : 0.95;
+    const targetScale = isHovered ? 1.055 : isWallActive ? 1.0 : 0.95;
     scaleRef.current += (targetScale - scaleRef.current) * (1 - Math.exp(-dt * 10));
     group.scale.set(scaleRef.current, scaleRef.current, 1);
 
@@ -104,15 +122,17 @@ export const Artwork: React.FC<ArtworkProps> = ({
         (targetGlow - glowMatRef.current.uniforms.uOpacity.value) * (1 - Math.exp(-dt * 10));
     }
 
-    // Mutate Troika Text fillOpacity directly in useFrame so post-settle fade-in always renders
+    // Fade wall label card + serif text smoothly out on move and in 150ms post-settle
     const targetLabelOp = labelsVisible ? 1 : 0;
     const labelRate = labelsVisible ? 9 : 22;
     labelOpacityRef.current +=
       (targetLabelOp - labelOpacityRef.current) * (1 - Math.exp(-dt * labelRate));
 
-    if (textRef.current) {
-      textRef.current.fillOpacity = labelOpacityRef.current;
-    }
+    const op = labelOpacityRef.current;
+    if (cardBgMatRef.current) cardBgMatRef.current.opacity = op * 0.94;
+    if (cardBorderMatRef.current) cardBorderMatRef.current.opacity = op * 0.55;
+    if (titleTextRef.current) titleTextRef.current.fillOpacity = op;
+    if (metaTextRef.current) metaTextRef.current.fillOpacity = op;
   });
 
   return (
@@ -132,9 +152,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onSelectWall();
       }}
     >
-      {/* Soft radial glow with zero hard edges */}
+      {/* Soft radial plaster glow */}
       <mesh position={[0, 0, -0.015]}>
-        <planeGeometry args={[width + 1.15, height + 1.15]} />
+        <planeGeometry args={[outerW + 1.1, outerH + 1.1]} />
         <shaderMaterial
           ref={glowMatRef}
           uniforms={glowUniforms}
@@ -145,37 +165,86 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* Dark walnut/bronze museum frame */}
-      <mesh position={[0, 0, 0.02]}>
-        <boxGeometry args={[width + frameBorder * 2, height + frameBorder * 2, 0.04]} />
-        <meshStandardMaterial color="#362B20" roughness={0.55} metalness={0.15} />
+      {/* Thin dark walnut wood frame */}
+      <mesh position={[0, 0, 0.016]}>
+        <boxGeometry args={[outerW, outerH, 0.032]} />
+        <meshStandardMaterial color="#4B3522" roughness={0.52} metalness={0.12} />
+      </mesh>
+
+      {/* Delicate warm gilt inner fillet */}
+      <mesh position={[0, 0, 0.033]}>
+        <planeGeometry args={[width + matMargin * 2 + 0.014, height + matMargin * 2 + 0.014]} />
+        <meshBasicMaterial color="#A88B5A" />
       </mesh>
 
       {/* Warm cream archival mat */}
-      <mesh position={[0, 0, 0.042]}>
-        <planeGeometry args={[width + 0.045, height + 0.045]} />
-        <meshBasicMaterial color="#F5EDE0" />
+      <mesh position={[0, 0, 0.036]}>
+        <planeGeometry args={[width + matMargin * 2, height + matMargin * 2]} />
+        <meshBasicMaterial color="#EFE5D2" />
       </mesh>
 
       {/* Unlit crisp artwork surface */}
-      <mesh position={[0, 0, 0.046]}>
+      <mesh position={[0, 0, 0.04]}>
         <planeGeometry args={[width, height]} />
         <meshBasicMaterial color={work.toneHex} />
       </mesh>
 
-      {/* Wall placard caption (hidden mid-move, fades in 150ms after camera settles) */}
-      <Text
-        ref={textRef}
-        position={[0, -(height * 0.5 + 0.15), 0.04]}
-        fontSize={0.054}
-        color={isHovered ? '#1B140E' : '#2E241B'}
-        fillOpacity={labelsVisible ? 1 : 0}
-        anchorX="center"
-        anchorY="top"
-        maxWidth={width + 0.2}
-      >
-        {`${work.title}\n${work.artist}, ${work.year}`}
-      </Text>
+      {/* Cream wall label card with serif typography beneath the frame */}
+      <group position={[0, cardY, 0.012]}>
+        {/* Hairline warm bronze border */}
+        <mesh position={[0, 0, 0]}>
+          <planeGeometry args={[cardWidth + 0.014, cardHeight + 0.014]} />
+          <meshBasicMaterial
+            ref={cardBorderMatRef}
+            color="#9C8768"
+            transparent
+            opacity={labelsVisible ? 0.55 : 0}
+            depthWrite={false}
+          />
+        </mesh>
+
+        {/* Cream label card surface */}
+        <mesh position={[0, 0, 0.002]}>
+          <planeGeometry args={[cardWidth, cardHeight]} />
+          <meshBasicMaterial
+            ref={cardBgMatRef}
+            color="#F6EFE2"
+            transparent
+            opacity={labelsVisible ? 0.94 : 0}
+            depthWrite={false}
+          />
+        </mesh>
+
+        {/* Artwork title in dark espresso serif */}
+        <Text
+          ref={titleTextRef}
+          font={SERIF_FONT_URL}
+          position={[0, 0.036, 0.006]}
+          fontSize={0.056}
+          color="#221911"
+          fillOpacity={labelsVisible ? 1 : 0}
+          anchorX="center"
+          anchorY="middle"
+          maxWidth={cardWidth - 0.1}
+        >
+          {work.title}
+        </Text>
+
+        {/* Artist & year in warm umber serif */}
+        <Text
+          ref={metaTextRef}
+          font={SERIF_FONT_URL}
+          position={[0, -0.038, 0.006]}
+          fontSize={0.046}
+          color="#5E4E3D"
+          fillOpacity={labelsVisible ? 1 : 0}
+          anchorX="center"
+          anchorY="middle"
+          maxWidth={cardWidth - 0.1}
+        >
+          {`${work.artist}, ${work.year}`}
+        </Text>
+      </group>
     </group>
   );
 };

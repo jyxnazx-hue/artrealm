@@ -14,6 +14,9 @@ interface ArchwayProps {
   onEnter: () => void;
 }
 
+const SERIF_FONT_URL =
+  'https://cdn.jsdelivr.net/fontsource/fonts/eb-garamond@latest/latin-500-normal.woff';
+
 export const Archway: React.FC<ArchwayProps> = ({
   doorwayGlobalWall,
   springWallRef,
@@ -25,10 +28,12 @@ export const Archway: React.FC<ArchwayProps> = ({
   onEnter,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const textRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
+  const lintelTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
+  const plaqueEyebrowRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
+  const plaqueTitleRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
+  const plaqueEraRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
-  // Compute exact flanking wall return geometry so the doorway fills the entire bay cleanly
   const bayLayout = useMemo(() => {
     const r = wallRadius - 0.12;
     const halfArc = wallBayArc * 0.5;
@@ -77,10 +82,19 @@ export const Archway: React.FC<ArchwayProps> = ({
     labelOpacityRef.current +=
       (targetOp - labelOpacityRef.current) * (1 - Math.exp(-dt * labelRate));
 
-    if (textRef.current) {
-      textRef.current.fillOpacity = labelOpacityRef.current;
-    }
+    const op = labelOpacityRef.current;
+    if (lintelTextRef.current) lintelTextRef.current.fillOpacity = op;
+    if (plaqueEyebrowRef.current) plaqueEyebrowRef.current.fillOpacity = op * 0.85;
+    if (plaqueTitleRef.current) plaqueTitleRef.current.fillOpacity = op;
+    if (plaqueEraRef.current) plaqueEraRef.current.fillOpacity = op * 0.9;
   });
+
+  // Split "Gallery 02 · The Seine at Argenteuil" cleanly for the engraved pier plaque
+  const [galleryCode, gallerySubtitle] = nextRoomTitle.includes('·')
+    ? nextRoomTitle.split('·').map((s) => s.trim())
+    : ['Next Gallery', nextRoomTitle];
+
+  const plaqueWidth = Math.min(Math.max(bayLayout.returnLen - 0.65, 1.05), 1.65);
 
   return (
     <group
@@ -90,7 +104,7 @@ export const Archway: React.FC<ArchwayProps> = ({
         onEnter();
       }}
     >
-      {/* Symmetric Outer Bay Boundary Pilasters (replaces redundant single pillar) */}
+      {/* Symmetric Outer Bay Boundary Pilasters */}
       {([-1, 1] as const).map((side) => (
         <group
           key={`edge-pilaster-${side}`}
@@ -99,84 +113,165 @@ export const Archway: React.FC<ArchwayProps> = ({
         >
           <mesh position={[0, 0, 0.04]}>
             <boxGeometry args={[0.32, 3.56, 0.24]} />
-            <meshStandardMaterial color="#B59F7E" roughness={0.82} metalness={0.05} />
+            <meshStandardMaterial color="#BFA988" roughness={0.8} metalness={0.05} />
           </mesh>
           <mesh position={[0, 1.88, 0.065]}>
             <boxGeometry args={[0.42, 0.12, 0.31]} />
-            <meshStandardMaterial color="#C2AE8E" roughness={0.76} />
+            <meshStandardMaterial color="#CCB99A" roughness={0.75} />
           </mesh>
           <mesh position={[0, -1.94, 0.07]}>
             <boxGeometry args={[0.44, 0.14, 0.32]} />
-            <meshStandardMaterial color="#8E7858" roughness={0.85} />
+            <meshStandardMaterial color="#968060" roughness={0.85} />
           </mesh>
         </group>
       ))}
 
-      {/* Flanking Stone Wall Returns closing the gap between outer pilasters & doorway piers */}
+      {/* Flanking Limestone Wall Returns with Ashlar Joints & Engraved Bronze Gallery Plaque */}
       {([-1, 1] as const).map((side) => (
         <group
           key={`wall-return-${side}`}
           position={[side * bayLayout.returnMidX, 0, bayLayout.returnMidZ]}
           rotation={[0, side * bayLayout.returnYaw, 0]}
         >
+          {/* Base limestone masonry wall */}
           <mesh position={[0, -0.02, 0]}>
             <boxGeometry args={[bayLayout.returnLen + 0.08, 3.92, 0.22]} />
-            <meshStandardMaterial color="#A89373" roughness={0.86} />
+            <meshStandardMaterial color="#B59F7E" roughness={0.84} />
           </mesh>
-          {/* Decorative recessed wall panel molding on each return */}
-          <mesh position={[0, 0.04, 0.115]}>
-            <planeGeometry args={[Math.max(0.4, bayLayout.returnLen - 0.55), 2.55]} />
-            <meshStandardMaterial color="#9C8767" roughness={0.88} />
-          </mesh>
+
+          {/* Horizontal ashlar stone course seams for architectural surface detail */}
+          {[-1.25, -0.55, 0.85, 1.45].map((courseY, idx) => (
+            <mesh key={idx} position={[0, courseY, 0.112]}>
+              <planeGeometry args={[bayLayout.returnLen - 0.18, 0.014]} />
+              <meshStandardMaterial color="#947F5F" roughness={0.9} />
+            </mesh>
+          ))}
+
+          {/* Framed Architectural Plaque (mounted prominently on the right-hand return pier) */}
+          {side === 1 ? (
+            <group position={[0, 0.06, 0.125]}>
+              {/* Carved limestone outer frame */}
+              <mesh position={[0, 0, 0]}>
+                <boxGeometry args={[plaqueWidth + 0.14, 0.96, 0.03]} />
+                <meshStandardMaterial color="#D1C0A2" roughness={0.74} />
+              </mesh>
+
+              {/* Recessed deep espresso-bronze plaque face */}
+              <mesh position={[0, 0, 0.018]}>
+                <planeGeometry args={[plaqueWidth, 0.82]} />
+                <meshStandardMaterial color="#2D2218" roughness={0.62} metalness={0.18} />
+              </mesh>
+
+              {/* Fine warm gilt inner rule */}
+              <mesh position={[0, 0, 0.02]}>
+                <planeGeometry args={[plaqueWidth - 0.08, 0.74]} />
+                <meshBasicMaterial color="#9C8156" wireframe />
+              </mesh>
+
+              {/* Engraved cream serif inscription */}
+              <Text
+                ref={plaqueEyebrowRef}
+                font={SERIF_FONT_URL}
+                position={[0, 0.22, 0.025]}
+                fontSize={0.044}
+                letterSpacing={0.12}
+                color="#CBB692"
+                fillOpacity={labelsVisible ? 0.85 : 0}
+                anchorX="center"
+                anchorY="middle"
+              >
+                {galleryCode.toUpperCase()}
+              </Text>
+
+              <Text
+                ref={plaqueTitleRef}
+                font={SERIF_FONT_URL}
+                position={[0, 0.02, 0.025]}
+                fontSize={0.072}
+                color="#F5EAD6"
+                fillOpacity={labelsVisible ? 1 : 0}
+                anchorX="center"
+                anchorY="middle"
+                maxWidth={plaqueWidth - 0.16}
+                textAlign="center"
+              >
+                {gallerySubtitle}
+              </Text>
+
+              <Text
+                ref={plaqueEraRef}
+                font={SERIF_FONT_URL}
+                position={[0, -0.22, 0.025]}
+                fontSize={0.052}
+                color="#DECBA8"
+                fillOpacity={labelsVisible ? 0.9 : 0}
+                anchorX="center"
+                anchorY="middle"
+              >
+                {nextRoomEra}
+              </Text>
+            </group>
+          ) : (
+            /* Left-hand return recessed stone wainscoting panel */
+            <mesh position={[0, 0.06, 0.114]}>
+              <planeGeometry args={[plaqueWidth, 2.35]} />
+              <meshStandardMaterial color="#A79170" roughness={0.87} />
+            </mesh>
+          )}
         </group>
       ))}
 
-      {/* Left & Right Monumental Doorway Piers (lowered to sit flush beneath ceiling band) */}
+      {/* Left & Right Monumental Doorway Piers */}
       {([-1, 1] as const).map((side) => (
         <group key={`door-pier-${side}`} position={[side * 1.04, 0, 0.1]}>
           <mesh position={[0, -0.32, 0]}>
             <boxGeometry args={[0.42, 3.24, 0.48]} />
-            <meshStandardMaterial color="#B9A382" roughness={0.82} />
+            <meshStandardMaterial color="#C1AC8B" roughness={0.8} />
           </mesh>
           <mesh position={[0, 1.34, 0.02]}>
             <boxGeometry args={[0.52, 0.13, 0.56]} />
-            <meshStandardMaterial color="#CBB898" roughness={0.76} />
+            <meshStandardMaterial color="#D1C0A2" roughness={0.74} />
           </mesh>
           <mesh position={[0, -1.95, 0.02]}>
             <boxGeometry args={[0.52, 0.18, 0.56]} />
-            <meshStandardMaterial color="#8E7858" roughness={0.86} />
+            <meshStandardMaterial color="#957F5F" roughness={0.85} />
           </mesh>
         </group>
       ))}
 
-      {/* Molded Stone Lintel & Cornice (top at y = +1.74, comfortably below +2.075 ceiling) */}
+      {/* Molded Stone Lintel & Entablature */}
       <mesh position={[0, 1.52, 0.12]}>
         <boxGeometry args={[2.56, 0.24, 0.56]} />
-        <meshStandardMaterial color="#C4B08E" roughness={0.78} />
+        <meshStandardMaterial color="#C9B696" roughness={0.76} />
       </mesh>
       <mesh position={[0, 1.68, 0.14]}>
         <boxGeometry args={[2.68, 0.1, 0.62]} />
-        <meshStandardMaterial color="#D1C0A2" roughness={0.74} />
+        <meshStandardMaterial color="#D6C6A8" roughness={0.72} />
       </mesh>
 
-      {/* Recessed Shaded Vestibule Opening */}
+      {/* Warm-lit adjoining gallery vestibule reveal */}
       <mesh position={[0, -0.32, -0.14]}>
         <planeGeometry args={[1.66, 3.36]} />
-        <meshBasicMaterial color="#423629" />
+        <meshBasicMaterial color="#9E896C" />
+      </mesh>
+      <mesh position={[0, 0.35, -0.135]}>
+        <planeGeometry args={[1.58, 1.8]} />
+        <meshBasicMaterial color="#D9C8AA" transparent opacity={0.42} depthWrite={false} />
       </mesh>
 
-      {/* Soft warm threshold light spilling along the inner floor */}
+      {/* Warm threshold floor stone */}
       <mesh position={[0, -1.98, 0.1]}>
-        <planeGeometry args={[1.66, 0.06]} />
-        <meshBasicMaterial color="#D8C6A8" transparent opacity={0.45} />
+        <planeGeometry args={[1.66, 0.08]} />
+        <meshBasicMaterial color="#E6D6BA" transparent opacity={0.6} />
       </mesh>
 
-      {/* Destination Gallery Plaque centered cleanly on the Lintel */}
+      {/* Lintel destination plaque */}
       <Text
-        ref={textRef}
+        ref={lintelTextRef}
+        font={SERIF_FONT_URL}
         position={[0, 1.52, 0.41]}
-        fontSize={0.056}
-        color="#2A2017"
+        fontSize={0.058}
+        color="#241B13"
         fillOpacity={labelsVisible ? 1 : 0}
         anchorX="center"
         anchorY="middle"
