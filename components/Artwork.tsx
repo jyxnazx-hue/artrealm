@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -23,7 +23,6 @@ const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
   2: 0.168,
 };
 
-// Editorial museum serif font (EB Garamond) for Troika <Text>
 const SERIF_FONT_URL =
   'https://cdn.jsdelivr.net/fontsource/fonts/eb-garamond@latest/latin-500-normal.woff';
 
@@ -68,21 +67,65 @@ export const Artwork: React.FC<ArtworkProps> = ({
   const titleTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const metaTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
 
+  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+
   const scaleRef = useRef(1);
   const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
-  const isCenterSlot = work.slotInWall === 1;
-  const height = isCenterSlot ? 1.42 : 1.28;
-  const width = height * work.aspectRatio;
+  // Load local museum artwork texture safely
+  useEffect(() => {
+    if (!work.imageUrl) {
+      setTexture(null);
+      return;
+    }
 
-  // Thinner walnut frame + visible warm cream mat + delicate gilt inner lip
+    let cancelled = false;
+    let loadedTex: THREE.Texture | null = null;
+    const loader = new THREE.TextureLoader();
+
+    loader.load(
+      work.imageUrl,
+      (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        loadedTex = tex;
+        setTexture(tex);
+      },
+      undefined,
+      () => {
+        if (!cancelled) setTexture(null);
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      if (loadedTex) loadedTex.dispose();
+    };
+  }, [work.imageUrl]);
+
+  // Fit true painting aspect ratio cleanly inside the bay without colliding with neighbors
+  const isCenterSlot = work.slotInWall === 1;
+  const maxHeight = isCenterSlot ? 1.48 : 1.34;
+  const maxWidth = isCenterSlot ? 1.92 : 1.76;
+
+  let width = maxHeight * work.aspectRatio;
+  let height = maxHeight;
+  if (width > maxWidth) {
+    width = maxWidth;
+    height = width / work.aspectRatio;
+  }
+
   const matMargin = 0.055;
   const frameBorder = 0.034;
   const outerW = width + (matMargin + frameBorder) * 2;
   const outerH = height + (matMargin + frameBorder) * 2;
 
-  // Wall label card dimensions beneath the frame
-  const cardWidth = Math.min(Math.max(width * 0.78, 0.96), 1.36);
+  const cardWidth = Math.min(Math.max(width * 0.82, 1.02), 1.44);
   const cardHeight = 0.21;
   const cardY = -(outerH * 0.5 + 0.19);
 
@@ -122,7 +165,6 @@ export const Artwork: React.FC<ArtworkProps> = ({
         (targetGlow - glowMatRef.current.uniforms.uOpacity.value) * (1 - Math.exp(-dt * 10));
     }
 
-    // Fade wall label card + serif text smoothly out on move and in 150ms post-settle
     const targetLabelOp = labelsVisible ? 1 : 0;
     const labelRate = labelsVisible ? 9 : 22;
     labelOpacityRef.current +=
@@ -134,6 +176,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
     if (titleTextRef.current) titleTextRef.current.fillOpacity = op;
     if (metaTextRef.current) metaTextRef.current.fillOpacity = op;
   });
+
+  // Truncate very long museum titles cleanly on the wall card
+  const shortTitle =
+    work.title.length > 34 ? `${work.title.slice(0, 32).trim()}…` : work.title;
 
   return (
     <group
@@ -165,33 +211,36 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* Thin dark walnut wood frame */}
+      {/* Slim muted French bronze-walnut frame */}
       <mesh position={[0, 0, 0.016]}>
-        <boxGeometry args={[outerW, outerH, 0.032]} />
-        <meshStandardMaterial color="#4B3522" roughness={0.52} metalness={0.12} />
+        <boxGeometry args={[outerW, outerH, 0.03]} />
+        <meshStandardMaterial color="#5E4F40" roughness={0.55} metalness={0.14} />
       </mesh>
 
-      {/* Delicate warm gilt inner fillet */}
+      {/* Delicate antique champagne-gilt inner fillet */}
       <mesh position={[0, 0, 0.033]}>
         <planeGeometry args={[width + matMargin * 2 + 0.014, height + matMargin * 2 + 0.014]} />
-        <meshBasicMaterial color="#A88B5A" />
+        <meshBasicMaterial color="#C4AE82" toneMapped={false} />
       </mesh>
 
-      {/* Warm cream archival mat */}
+      {/* Soft ivory linen archival mat */}
       <mesh position={[0, 0, 0.036]}>
         <planeGeometry args={[width + matMargin * 2, height + matMargin * 2]} />
-        <meshBasicMaterial color="#EFE5D2" />
+        <meshBasicMaterial color="#F7F2E7" toneMapped={false} />
       </mesh>
 
-      {/* Unlit crisp artwork surface */}
+      {/* Unlit crisp artwork surface (toneMapped=false preserves true museum colors) */}
       <mesh position={[0, 0, 0.04]}>
         <planeGeometry args={[width, height]} />
-        <meshBasicMaterial color={work.toneHex} />
+        {texture ? (
+          <meshBasicMaterial key={texture.uuid} map={texture} toneMapped={false} />
+        ) : (
+          <meshBasicMaterial color={work.toneHex} toneMapped={false} />
+        )}
       </mesh>
 
       {/* Cream wall label card with serif typography beneath the frame */}
       <group position={[0, cardY, 0.012]}>
-        {/* Hairline warm bronze border */}
         <mesh position={[0, 0, 0]}>
           <planeGeometry args={[cardWidth + 0.014, cardHeight + 0.014]} />
           <meshBasicMaterial
@@ -203,7 +252,6 @@ export const Artwork: React.FC<ArtworkProps> = ({
           />
         </mesh>
 
-        {/* Cream label card surface */}
         <mesh position={[0, 0, 0.002]}>
           <planeGeometry args={[cardWidth, cardHeight]} />
           <meshBasicMaterial
@@ -215,27 +263,25 @@ export const Artwork: React.FC<ArtworkProps> = ({
           />
         </mesh>
 
-        {/* Artwork title in dark espresso serif */}
         <Text
           ref={titleTextRef}
           font={SERIF_FONT_URL}
           position={[0, 0.036, 0.006]}
-          fontSize={0.056}
+          fontSize={0.054}
           color="#221911"
           fillOpacity={labelsVisible ? 1 : 0}
           anchorX="center"
           anchorY="middle"
           maxWidth={cardWidth - 0.1}
         >
-          {work.title}
+          {shortTitle}
         </Text>
 
-        {/* Artist & year in warm umber serif */}
         <Text
           ref={metaTextRef}
           font={SERIF_FONT_URL}
           position={[0, -0.038, 0.006]}
-          fontSize={0.046}
+          fontSize={0.045}
           color="#5E4E3D"
           fillOpacity={labelsVisible ? 1 : 0}
           anchorX="center"

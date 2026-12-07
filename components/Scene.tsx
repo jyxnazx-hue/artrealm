@@ -422,9 +422,9 @@ export const Scene: React.FC = () => {
         dpr={[0.75, 1]}
         camera={{ position: [0, 1.5, 6.4], fov: 41, near: 0.1, far: 60 }}
       >
-        <color attach="background" args={['#2D241C']} />
-        <hemisphereLight args={['#FFF6E5', '#5C4B38', 1.35]} />
-        <directionalLight position={[0, 4.5, 4]} intensity={0.85} color="#FFF3DC" />
+        <color attach="background" args={['#8F8679']} />
+        <hemisphereLight args={['#FFFDF9', '#B8AFA0', 1.45]} />
+        <directionalLight position={[0, 4.5, 4]} intensity={0.65} color="#FFFBF2" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
