@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
-import { createTravertineStoneMaps } from './classicalMaterials';
+import { createLimestoneMaps } from './classicalMaterials';
 
 interface ArchwayProps {
   doorwayGlobalWall: number;
@@ -35,7 +35,7 @@ export const Archway: React.FC<ArchwayProps> = ({
   const plaqueEraRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
-  const stoneMaps = useMemo(() => createTravertineStoneMaps(), []);
+  const stoneMaps = useMemo(() => createLimestoneMaps(), []);
   useEffect(() => {
     return () => stoneMaps.dispose();
   }, [stoneMaps]);
@@ -46,7 +46,7 @@ export const Archway: React.FC<ArchwayProps> = ({
     archivoltGeo,
     vestibuleGeo,
   } = useMemo(() => {
-    const r = wallRadius - 0.12;
+    const r = wallRadius - 0.14;
     const halfArc = wallBayArc * 0.5;
     const edgeX = Math.sin(halfArc) * r;
     const edgeZ = r - Math.cos(halfArc) * r;
@@ -74,10 +74,10 @@ export const Archway: React.FC<ArchwayProps> = ({
     spandrelShape.lineTo(-pierOuterX, 0);
 
     const spandrel = new THREE.ExtrudeGeometry(spandrelShape, {
-      depth: 0.3,
+      depth: 0.36,
       bevelEnabled: true,
-      bevelThickness: 0.012,
-      bevelSize: 0.012,
+      bevelThickness: 0.014,
+      bevelSize: 0.014,
       bevelSegments: 2,
       curveSegments: 64,
     });
@@ -90,10 +90,10 @@ export const Archway: React.FC<ArchwayProps> = ({
     archivoltShape.absarc(0, 0, innerR, Math.PI, 0, true);
 
     const archivolt = new THREE.ExtrudeGeometry(archivoltShape, {
-      depth: 0.36,
+      depth: 0.44,
       bevelEnabled: true,
-      bevelThickness: 0.014,
-      bevelSize: 0.014,
+      bevelThickness: 0.016,
+      bevelSize: 0.016,
       bevelSegments: 2,
       curveSegments: 64,
     });
@@ -134,7 +134,7 @@ export const Archway: React.FC<ArchwayProps> = ({
     group.visible = Math.abs(wallOffset) <= 2.1;
     if (!group.visible) return;
 
-    const r = wallRadius - 0.12;
+    const r = wallRadius - 0.14;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
     group.position.y = 1.5;
@@ -147,16 +147,19 @@ export const Archway: React.FC<ArchwayProps> = ({
 
     const op = labelOpacityRef.current;
     if (lintelTextRef.current) lintelTextRef.current.fillOpacity = op;
-    if (plaqueEyebrowRef.current) plaqueEyebrowRef.current.fillOpacity = op * 0.85;
+    if (plaqueEyebrowRef.current) plaqueEyebrowRef.current.fillOpacity = op * 0.88;
     if (plaqueTitleRef.current) plaqueTitleRef.current.fillOpacity = op;
-    if (plaqueEraRef.current) plaqueEraRef.current.fillOpacity = op * 0.9;
+    if (plaqueEraRef.current) plaqueEraRef.current.fillOpacity = op * 0.92;
   });
 
   const [galleryCode, gallerySubtitle] = nextRoomTitle.includes('·')
     ? nextRoomTitle.split('·').map((s) => s.trim())
     : ['Next Gallery', nextRoomTitle];
 
-  const plaqueWidth = Math.min(Math.max(bayLayout.returnLen - 0.65, 1.05), 1.65);
+  const plaqueWidth = Math.min(Math.max(bayLayout.returnLen - 0.58, 1.08), 1.66);
+  const plaqueHeight = 0.86;
+  const wallPanelW = plaqueWidth + 0.18;
+  const wallPanelH = 2.48;
 
   return (
     <group
@@ -166,7 +169,7 @@ export const Archway: React.FC<ArchwayProps> = ({
         onEnter();
       }}
     >
-      {/* Symmetric Outer Bay Boundary Pale Limestone Pilasters */}
+      {/* Outer Bay Boundary Pilasters */}
       {([-1, 1] as const).map((side) => (
         <group
           key={`edge-pilaster-${side}`}
@@ -174,101 +177,101 @@ export const Archway: React.FC<ArchwayProps> = ({
           rotation={[0, -side * bayLayout.halfArc, 0]}
         >
           <mesh position={[0, -0.02, 0.04]}>
-            <boxGeometry args={[0.31, 3.52, 0.2]} />
+            <boxGeometry args={[0.34, 3.52, 0.26]} />
             <meshStandardMaterial
               map={stoneMaps.albedoMap}
-              normalMap={stoneMaps.normalMap}
-              normalScale={new THREE.Vector2(0.35, 0.35)}
               roughness={0.82}
-              color="#EAE3D5"
+              color="#E6DBC8"
             />
           </mesh>
-          <mesh position={[0, 1.88, 0.06]}>
-            <boxGeometry args={[0.42, 0.11, 0.28]} />
-            <meshStandardMaterial
-              map={stoneMaps.albedoMap}
-              color="#F2ECE0"
-              roughness={0.78}
-            />
+          <mesh position={[0, 1.88, 0.065]}>
+            <boxGeometry args={[0.44, 0.11, 0.34]} />
+            <meshStandardMaterial map={stoneMaps.albedoMap} color="#EFE6D6" roughness={0.78} />
           </mesh>
-          <mesh position={[0, -1.95, 0.065]}>
-            <boxGeometry args={[0.45, 0.13, 0.30]} />
-            <meshStandardMaterial
-              map={stoneMaps.albedoMap}
-              color="#D4CBB9"
-              roughness={0.85}
-            />
+          <mesh position={[0, -1.96, 0.075]}>
+            <boxGeometry args={[0.48, 0.13, 0.36]} />
+            <meshStandardMaterial color="#3E2E20" roughness={0.72} />
           </mesh>
         </group>
       ))}
 
-      {/* Flanking Parisian Boiserie Wall Returns & Ivory-Champagne Gallery Plaque */}
+      {/* Flanking Cream-Limestone Wall Returns with 3D Beveled Boiserie & Espresso-Bronze Plaque */}
       {([-1, 1] as const).map((side) => (
         <group
           key={`wall-return-${side}`}
           position={[side * bayLayout.returnMidX, 0, bayLayout.returnMidZ]}
           rotation={[0, side * bayLayout.returnYaw, 0]}
         >
-          {/* Pale plaster wall return */}
           <mesh position={[0, -0.02, 0]}>
-            <boxGeometry args={[bayLayout.returnLen + 0.08, 3.92, 0.2]} />
-            <meshStandardMaterial
-              map={stoneMaps.albedoMap}
-              normalMap={stoneMaps.normalMap}
-              normalScale={new THREE.Vector2(0.32, 0.32)}
-              roughness={0.85}
-              color="#EAE2D3"
-            />
-          </mesh>
-
-          {/* Subtle French salon boiserie panel molding on both returns */}
-          <mesh position={[0, 0.04, 0.104]}>
-            <planeGeometry args={[plaqueWidth + 0.16, 2.5]} />
+            <boxGeometry args={[bayLayout.returnLen + 0.08, 3.92, 0.24]} />
             <meshStandardMaterial
               map={stoneMaps.albedoMap}
               normalMap={stoneMaps.normalMap}
               normalScale={new THREE.Vector2(0.3, 0.3)}
-              roughness={0.86}
-              color="#E1D8C8"
+              roughness={0.85}
+              color="#E4D8C4"
             />
           </mesh>
-          <mesh position={[0, 0.04, 0.106]}>
-            <planeGeometry args={[plaqueWidth + 0.12, 2.44]} />
-            <meshBasicMaterial color="#C8B48A" wireframe />
+
+          <mesh position={[0, 0.04, 0.123]}>
+            <boxGeometry args={[wallPanelW, wallPanelH, 0.008]} />
+            <meshStandardMaterial map={stoneMaps.albedoMap} color="#D6C7B0" roughness={0.88} />
+          </mesh>
+
+          <mesh position={[0, 0.04 + wallPanelH * 0.5, 0.129]}>
+            <boxGeometry args={[wallPanelW + 0.02, 0.018, 0.014]} />
+            <meshStandardMaterial color="#54402E" roughness={0.62} />
+          </mesh>
+          <mesh position={[0, 0.04 - wallPanelH * 0.5, 0.129]}>
+            <boxGeometry args={[wallPanelW + 0.02, 0.018, 0.014]} />
+            <meshStandardMaterial color="#54402E" roughness={0.62} />
+          </mesh>
+          <mesh position={[-wallPanelW * 0.5, 0.04, 0.129]}>
+            <boxGeometry args={[0.018, wallPanelH, 0.014]} />
+            <meshStandardMaterial color="#54402E" roughness={0.62} />
+          </mesh>
+          <mesh position={[wallPanelW * 0.5, 0.04, 0.129]}>
+            <boxGeometry args={[0.018, wallPanelH, 0.014]} />
+            <meshStandardMaterial color="#54402E" roughness={0.62} />
           </mesh>
 
           {side === 1 && (
-            <group position={[0, 0.04, 0.115]}>
-              {/* Carved limestone outer frame */}
+            <group position={[0, 0.05, 0.138]}>
               <mesh position={[0, 0, 0]}>
-                <boxGeometry args={[plaqueWidth + 0.12, 0.94, 0.024]} />
-                <meshStandardMaterial
-                  map={stoneMaps.albedoMap}
-                  color="#F2ECE0"
-                  roughness={0.78}
-                />
+                <boxGeometry args={[plaqueWidth + 0.14, plaqueHeight + 0.14, 0.028]} />
+                <meshStandardMaterial map={stoneMaps.albedoMap} color="#EFE6D6" roughness={0.76} />
               </mesh>
 
-              {/* Soft warm-ivory gallery plaque face (airy Salon aesthetic) */}
-              <mesh position={[0, 0, 0.015]}>
-                <planeGeometry args={[plaqueWidth, 0.80]} />
-                <meshStandardMaterial color="#F8F3E8" roughness={0.72} />
+              <mesh position={[0, 0, 0.016]}>
+                <boxGeometry args={[plaqueWidth, plaqueHeight, 0.01]} />
+                <meshStandardMaterial color="#2C2016" roughness={0.55} metalness={0.14} />
               </mesh>
 
-              {/* Delicate antique champagne-gilt inner rule */}
-              <mesh position={[0, 0, 0.018]}>
-                <planeGeometry args={[plaqueWidth - 0.08, 0.72]} />
-                <meshBasicMaterial color="#C2AB7E" wireframe />
+              <mesh position={[0, plaqueHeight * 0.5 - 0.035, 0.023]}>
+                <boxGeometry args={[plaqueWidth - 0.06, 0.008, 0.006]} />
+                <meshBasicMaterial color="#C8AE7E" />
+              </mesh>
+              <mesh position={[0, -plaqueHeight * 0.5 + 0.035, 0.023]}>
+                <boxGeometry args={[plaqueWidth - 0.06, 0.008, 0.006]} />
+                <meshBasicMaterial color="#C8AE7E" />
+              </mesh>
+              <mesh position={[-(plaqueWidth * 0.5 - 0.035), 0, 0.023]}>
+                <boxGeometry args={[0.008, plaqueHeight - 0.06, 0.006]} />
+                <meshBasicMaterial color="#C8AE7E" />
+              </mesh>
+              <mesh position={[plaqueWidth * 0.5 - 0.035, 0, 0.023]}>
+                <boxGeometry args={[0.008, plaqueHeight - 0.06, 0.006]} />
+                <meshBasicMaterial color="#C8AE7E" />
               </mesh>
 
               <Text
                 ref={plaqueEyebrowRef}
                 font={SERIF_FONT_URL}
-                position={[0, 0.21, 0.022]}
-                fontSize={0.042}
+                position={[0, 0.23, 0.028]}
+                fontSize={0.044}
                 letterSpacing={0.14}
-                color="#7D6C55"
-                fillOpacity={labelsVisible ? 0.85 : 0}
+                color="#D6BF96"
+                fillOpacity={labelsVisible ? 0.88 : 0}
                 anchorX="center"
                 anchorY="middle"
               >
@@ -278,9 +281,9 @@ export const Archway: React.FC<ArchwayProps> = ({
               <Text
                 ref={plaqueTitleRef}
                 font={SERIF_FONT_URL}
-                position={[0, 0.02, 0.022]}
-                fontSize={0.070}
-                color="#2B2219"
+                position={[0, 0.02, 0.028]}
+                fontSize={0.072}
+                color="#FBF4E8"
                 fillOpacity={labelsVisible ? 1 : 0}
                 anchorX="center"
                 anchorY="middle"
@@ -293,10 +296,10 @@ export const Archway: React.FC<ArchwayProps> = ({
               <Text
                 ref={plaqueEraRef}
                 font={SERIF_FONT_URL}
-                position={[0, -0.21, 0.022]}
-                fontSize={0.050}
-                color="#685844"
-                fillOpacity={labelsVisible ? 0.9 : 0}
+                position={[0, -0.23, 0.028]}
+                fontSize={0.052}
+                color="#E5D1AE"
+                fillOpacity={labelsVisible ? 0.92 : 0}
                 anchorX="center"
                 anchorY="middle"
               >
@@ -307,98 +310,82 @@ export const Archway: React.FC<ArchwayProps> = ({
         </group>
       ))}
 
-      {/* Left & Right Pale Limestone Archway Piers with Champagne-Gilt Impost Trim */}
+      {/* Left & Right Monumental Archway Piers */}
       {([-1, 1] as const).map((side) => (
-        <group key={`arch-pier-${side}`} position={[side * 0.98, 0, 0.07]}>
+        <group key={`arch-pier-${side}`} position={[side * 0.98, 0, 0.06]}>
           <mesh position={[0, -0.62, 0]}>
-            <boxGeometry args={[0.38, 2.68, 0.38]} />
+            <boxGeometry args={[0.4, 2.68, 0.52]} />
             <meshStandardMaterial
               map={stoneMaps.albedoMap}
-              normalMap={stoneMaps.normalMap}
-              normalScale={new THREE.Vector2(0.35, 0.35)}
-              roughness={0.82}
-              color="#ECE5D7"
+              roughness={0.8}
+              color="#E7DCC8"
             />
           </mesh>
           <mesh position={[0, 0.72, 0.015]}>
-            <boxGeometry args={[0.45, 0.09, 0.45]} />
-            <meshStandardMaterial
-              map={stoneMaps.albedoMap}
-              color="#F3EDE1"
-              roughness={0.78}
-            />
+            <boxGeometry args={[0.48, 0.095, 0.58]} />
+            <meshStandardMaterial map={stoneMaps.albedoMap} color="#F2E9D8" roughness={0.76} />
           </mesh>
-          <mesh position={[0, 0.67, 0.015]}>
-            <boxGeometry args={[0.42, 0.02, 0.42]} />
-            <meshStandardMaterial color="#C8B48A" roughness={0.48} metalness={0.35} />
+          <mesh position={[0, 0.665, 0.015]}>
+            <boxGeometry args={[0.44, 0.024, 0.54]} />
+            <meshStandardMaterial color="#3E2E20" roughness={0.58} />
           </mesh>
           <mesh position={[0, -1.96, 0.015]}>
-            <boxGeometry args={[0.47, 0.15, 0.47]} />
-            <meshStandardMaterial
-              map={stoneMaps.albedoMap}
-              color="#D4CBB9"
-              roughness={0.85}
-            />
+            <boxGeometry args={[0.50, 0.15, 0.60]} />
+            <meshStandardMaterial color="#3E2E20" roughness={0.72} />
           </mesh>
         </group>
       ))}
 
-      {/* Semicircular Pale Limestone Arch Spandrel, Molded Archivolt & Rococo Keystone */}
-      <group position={[0, 0.76, -0.08]}>
+      {/* Semicircular Limestone Arch Spandrel, Molded Archivolt & Keystone */}
+      <group position={[0, 0.76, -0.14]}>
         <mesh geometry={spandrelGeo}>
           <meshStandardMaterial
             map={stoneMaps.albedoMap}
-            normalMap={stoneMaps.normalMap}
-            normalScale={new THREE.Vector2(0.35, 0.35)}
             roughness={0.82}
-            color="#E8E1D3"
+            color="#E4D8C4"
           />
         </mesh>
 
         <mesh geometry={archivoltGeo} position={[0, 0, -0.02]}>
           <meshStandardMaterial
             map={stoneMaps.albedoMap}
-            normalMap={stoneMaps.normalMap}
-            normalScale={new THREE.Vector2(0.3, 0.3)}
-            roughness={0.78}
-            color="#F2ECE0"
-          />
-        </mesh>
-
-        {/* Sculpted Rococo Cartouche Keystone */}
-        <mesh position={[0, 0.86, 0.18]}>
-          <boxGeometry args={[0.17, 0.22, 0.42]} />
-          <meshStandardMaterial
-            map={stoneMaps.albedoMap}
-            color="#F5EFE4"
             roughness={0.76}
+            color="#F1E8D6"
           />
         </mesh>
 
-        {/* Upper Entablature Cornice capping the Archway */}
-        <mesh position={[0, 1.10, 0.17]}>
-          <boxGeometry args={[2.44, 0.09, 0.46]} />
-          <meshStandardMaterial
-            map={stoneMaps.albedoMap}
-            color="#F2ECE0"
-            roughness={0.78}
-          />
+        <mesh position={[0, 0.87, 0.23]}>
+          <boxGeometry args={[0.19, 0.24, 0.50]} />
+          <meshStandardMaterial map={stoneMaps.albedoMap} color="#F6EFE2" roughness={0.74} />
         </mesh>
 
-        {/* Sunlit adjoining Salon vestibule reveal inside the semicircular arch */}
-        <mesh geometry={vestibuleGeo} position={[0, 0, -0.03]}>
-          <meshBasicMaterial color="#DCD3C3" />
+        <mesh position={[0, 1.07, 0.21]}>
+          <boxGeometry args={[2.46, 0.026, 0.52]} />
+          <meshStandardMaterial color="#3E2E20" roughness={0.58} />
         </mesh>
-        <mesh geometry={vestibuleGeo} position={[0, 0, -0.025]}>
-          <meshBasicMaterial color="#F7F1E5" transparent opacity={0.45} depthWrite={false} />
+        <mesh position={[0, 1.13, 0.22]}>
+          <boxGeometry args={[2.52, 0.095, 0.56]} />
+          <meshStandardMaterial map={stoneMaps.albedoMap} color="#F2E9D8" roughness={0.75} />
+        </mesh>
+
+        <mesh geometry={vestibuleGeo} position={[0, 0, -0.02]}>
+          <meshBasicMaterial color="#544434" />
+        </mesh>
+        <mesh position={[0, -0.78, -0.015]}>
+          <planeGeometry args={[1.32, 2.2]} />
+          <meshBasicMaterial color="#D8C8AE" />
+        </mesh>
+        <mesh position={[0, -0.25, -0.01]}>
+          <planeGeometry args={[1.24, 1.3]} />
+          <meshBasicMaterial color="#F7EFE0" transparent opacity={0.55} depthWrite={false} />
         </mesh>
 
         <Text
           ref={lintelTextRef}
           font={SERIF_FONT_URL}
-          position={[0, 1.10, 0.41]}
-          fontSize={0.050}
-          color="#2B2219"
+          position={[0, 1.13, 0.51]}
+          fontSize={0.052}
+          color="#261C14"
           fillOpacity={labelsVisible ? 1 : 0}
           anchorX="center"
           anchorY="middle"
@@ -407,10 +394,9 @@ export const Archway: React.FC<ArchwayProps> = ({
         </Text>
       </group>
 
-      {/* Pale limestone threshold step */}
       <mesh position={[0, -1.99, 0.06]}>
-        <boxGeometry args={[1.64, 0.04, 0.40]} />
-        <meshStandardMaterial map={stoneMaps.albedoMap} color="#EFE9DD" roughness={0.8} />
+        <boxGeometry args={[1.64, 0.045, 0.50]} />
+        <meshStandardMaterial color="#3E2E20" roughness={0.76} />
       </mesh>
     </group>
   );

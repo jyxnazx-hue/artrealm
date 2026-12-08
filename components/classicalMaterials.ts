@@ -12,7 +12,7 @@ function hash2(x: number, y: number): number {
   return n - Math.floor(n);
 }
 
-function buildNormalFromHeight(heightCanvas: HTMLCanvasElement, strength = 1.05): HTMLCanvasElement {
+function buildNormalFromHeight(heightCanvas: HTMLCanvasElement, strength = 1.15): HTMLCanvasElement {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
   const src = heightCanvas.getContext('2d')!.getImageData(0, 0, w, h).data;
@@ -58,55 +58,44 @@ function buildNormalFromHeight(heightCanvas: HTMLCanvasElement, strength = 1.05)
   return outCanvas;
 }
 
-/** Draws delicate, low-relief Rococo C-scrolls & botanical tendrils */
-function drawSubtleRococoFiligree(
+/** Delicate Rococo C-scroll & acanthus corner ornament */
+function drawRococoCornerScroll(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  scale: number,
+  flipX: number,
+  flipY: number,
   strokeStyle: string
 ) {
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
+  ctx.scale(flipX, flipY);
   ctx.strokeStyle = strokeStyle;
   ctx.lineCap = 'round';
 
-  for (const dir of [-1, 1]) {
-    ctx.save();
-    ctx.scale(dir, 1);
-
-    // Primary graceful Rococo C-scroll
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(4, -22);
-    ctx.bezierCurveTo(24, -26, 36, -8, 22, 4);
-    ctx.bezierCurveTo(12, 12, -2, 6, 6, -4);
-    ctx.stroke();
-
-    // Trailing acanthus curve
-    ctx.lineWidth = 1.15;
-    ctx.beginPath();
-    ctx.moveTo(20, 6);
-    ctx.bezierCurveTo(34, 14, 28, 30, 10, 26);
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  // Subtle central shell crest
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(0, -23, 5, Math.PI * 0.15, Math.PI * 0.85);
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(18, -2, 28, 10, 18, 22);
+  ctx.bezierCurveTo(11, 30, 2, 22, 9, 15);
+  ctx.stroke();
+
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-2, 18, 10, 28, 22, 18);
   ctx.stroke();
 
   ctx.restore();
 }
 
 /**
- * Subtle French Lime-Plaster & Parisian Boiserie maps for the curved gallery wall.
+ * Generates serene cream-parchment lime plaster with subtle movement-specific relief:
+ * - Room 0 (Dutch Golden Age & Baroque): Coffered classical frieze + deep walnut dado
+ * - Room 1 (French Rococo): Luminous ivory Salon boiserie + Rococo C-scroll corner flourishes
+ * - Room 2 (Classical Portraiture & Architecture): Crisp dentil frieze & architectural paneling
  */
-export function createGalleryWallMaps(): ArchitecturalPBRSet {
+export function createGalleryWallMaps(roomIndex: number): ArchitecturalPBRSet {
   const width = 1024;
   const height = 1024;
 
@@ -125,110 +114,168 @@ export function createGalleryWallMaps(): ArchitecturalPBRSet {
   roughCanvas.height = height;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  // 1. Airy French chalk-ivory lime plaster base (Musée d'Orsay / Salon tone)
+  // 1. Warm Cream-Parchment Lime Plaster Base
+  const topTone = roomIndex === 1 ? '#F4ECE0' : roomIndex === 2 ? '#EFE6D6' : '#EDE0CA';
+  const midTone = roomIndex === 1 ? '#ECE1D0' : roomIndex === 2 ? '#E6DAC4' : '#E3D3B8';
+  const lowTone = roomIndex === 1 ? '#DFD1BC' : roomIndex === 2 ? '#D9C9AE' : '#D4C0A0';
+
   const baseGrad = aCtx.createLinearGradient(0, 0, 0, height);
-  baseGrad.addColorStop(0, '#F3EEE4');
-  baseGrad.addColorStop(0.55, '#ECE5D8');
-  baseGrad.addColorStop(1, '#E2D9C9');
+  baseGrad.addColorStop(0, topTone);
+  baseGrad.addColorStop(0.58, midTone);
+  baseGrad.addColorStop(1, lowTone);
   aCtx.fillStyle = baseGrad;
   aCtx.fillRect(0, 0, width, height);
 
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, width, height);
 
-  rCtx.fillStyle = '#E4E4E4';
+  rCtx.fillStyle = '#E2E2E2';
   rCtx.fillRect(0, 0, width, height);
 
-  // 2. Soft, painterly Impressionist daylight patina clouds
-  for (let i = 0; i < 55; i++) {
-    const x = hash2(i, 1.7) * width;
-    const y = hash2(i, 4.3) * height;
-    const rad = 65 + hash2(i, 8.1) * 120;
-    const g = aCtx.createRadialGradient(x, y, 4, x, y, rad);
+  // 2. Whisper-quiet hand-troweled plaster patina
+  for (let i = 0; i < 42; i++) {
+    const x = hash2(i, 1.7 + roomIndex) * width;
+    const y = hash2(i, 4.3 + roomIndex) * height;
+    const rad = 95 + hash2(i, 8.1) * 140;
+    const g = aCtx.createRadialGradient(x, y, 8, x, y, rad);
     g.addColorStop(
       0,
-      i % 2 === 0 ? 'rgba(255, 253, 248, 0.22)' : 'rgba(208, 198, 182, 0.11)'
+      i % 2 === 0 ? 'rgba(255, 251, 242, 0.14)' : 'rgba(164, 140, 108, 0.08)'
     );
-    g.addColorStop(1, 'rgba(236, 229, 216, 0)');
+    g.addColorStop(1, 'rgba(235, 222, 200, 0)');
     aCtx.fillStyle = g;
     aCtx.fillRect(0, 0, width, height);
   }
 
-  // 3. Upper Parisian Boiserie Frieze Band (delicate molded rules + whisper-quiet Rococo scrolls)
-  const friezeTop = 42;
-  const friezeBottom = 100;
+  // 3. Upper Architectural Frieze Band (y: 38..98)
+  const friezeTop = 38;
+  const friezeBottom = 98;
+  aCtx.fillStyle = roomIndex === 0 ? 'rgba(84, 64, 44, 0.10)' : 'rgba(154, 134, 104, 0.10)';
+  aCtx.fillRect(0, friezeTop, width, friezeBottom - friezeTop);
 
   for (const ry of [friezeTop, friezeTop + 8, friezeBottom - 8, friezeBottom]) {
-    aCtx.strokeStyle = 'rgba(154, 140, 118, 0.22)';
-    aCtx.lineWidth = 1.2;
+    aCtx.strokeStyle = 'rgba(88, 68, 46, 0.24)';
+    aCtx.lineWidth = 1.4;
     aCtx.beginPath();
     aCtx.moveTo(0, ry);
     aCtx.lineTo(width, ry);
     aCtx.stroke();
 
-    hCtx.strokeStyle = '#9C9C9C';
-    hCtx.lineWidth = 1.6;
+    hCtx.strokeStyle = '#A4A4A4';
+    hCtx.lineWidth = 2;
     hCtx.beginPath();
     hCtx.moveTo(0, ry);
     hCtx.lineTo(width, ry);
     hCtx.stroke();
   }
 
-  const motifStep = 128;
-  for (let x = motifStep * 0.5; x < width; x += motifStep) {
-    const cy = (friezeTop + friezeBottom) * 0.5 + 3;
-    drawSubtleRococoFiligree(aCtx, x, cy, 0.72, 'rgba(152, 138, 116, 0.20)');
-    drawSubtleRococoFiligree(hCtx, x, cy, 0.72, '#A2A2A2');
+  if (roomIndex === 0) {
+    // Baroque / Dutch Golden Age: Coffered architectural frieze cassettes & rosettes
+    const step = 64;
+    for (let x = 0; x < width; x += step) {
+      aCtx.strokeStyle = 'rgba(82, 62, 42, 0.22)';
+      aCtx.lineWidth = 1.3;
+      aCtx.strokeRect(x + 8, friezeTop + 13, step - 16, friezeBottom - friezeTop - 26);
+
+      hCtx.strokeStyle = '#A8A8A8';
+      hCtx.lineWidth = 2;
+      hCtx.strokeRect(x + 8, friezeTop + 13, step - 16, friezeBottom - friezeTop - 26);
+
+      aCtx.fillStyle = 'rgba(255, 248, 234, 0.28)';
+      aCtx.beginPath();
+      aCtx.arc(x + step * 0.5, (friezeTop + friezeBottom) * 0.5, 5, 0, Math.PI * 2);
+      aCtx.fill();
+    }
+  } else if (roomIndex === 1) {
+    // French Rococo: Flowing acanthus & C-scroll frieze rhythm
+    const step = 96;
+    for (let x = step * 0.5; x < width; x += step) {
+      const cy = (friezeTop + friezeBottom) * 0.5;
+      drawRococoCornerScroll(aCtx, x - 18, cy - 10, 1, 1, 'rgba(138, 114, 78, 0.24)');
+      drawRococoCornerScroll(aCtx, x + 18, cy - 10, -1, 1, 'rgba(138, 114, 78, 0.24)');
+      drawRococoCornerScroll(hCtx, x - 18, cy - 10, 1, 1, '#A8A8A8');
+      drawRococoCornerScroll(hCtx, x + 18, cy - 10, -1, 1, '#A8A8A8');
+    }
+  } else {
+    // Classical Architecture: Crisp dentil frieze rhythm
+    const step = 28;
+    for (let x = 4; x < width; x += step) {
+      aCtx.fillStyle = 'rgba(255, 250, 240, 0.32)';
+      aCtx.fillRect(x, friezeTop + 14, 14, 28);
+      aCtx.strokeStyle = 'rgba(98, 82, 60, 0.20)';
+      aCtx.lineWidth = 1;
+      aCtx.strokeRect(x, friezeTop + 14, 14, 28);
+
+      hCtx.fillStyle = '#AEAEAE';
+      hCtx.fillRect(x, friezeTop + 14, 14, 28);
+    }
   }
 
-  // 4. Subtle French Salon Boiserie Panel Frames on the main wall field
+  // 4. Main Exhibition Wall Boiserie / Architectural Panel Framing
   const panelCols = 2;
   const panelW = width / panelCols;
-  const panelTop = 138;
-  const panelBottom = height - 134;
+  const panelTop = 136;
+  const panelBottom = height - 138;
+
   for (let c = 0; c < panelCols; c++) {
     const px = c * panelW;
-    // Outer hairline molding
-    aCtx.strokeStyle = 'rgba(156, 142, 120, 0.16)';
-    aCtx.lineWidth = 1.2;
-    aCtx.strokeRect(px + 28, panelTop, panelW - 56, panelBottom - panelTop);
+    const x0 = px + 26;
+    const y0 = panelTop;
+    const w0 = panelW - 52;
+    const h0 = panelBottom - panelTop;
 
-    // Inner highlight rule
-    aCtx.strokeStyle = 'rgba(255, 252, 246, 0.42)';
-    aCtx.lineWidth = 1;
-    aCtx.strokeRect(px + 32, panelTop + 4, panelW - 64, panelBottom - panelTop - 8);
+    aCtx.strokeStyle = roomIndex === 0 ? 'rgba(84, 64, 44, 0.18)' : 'rgba(134, 114, 86, 0.16)';
+    aCtx.lineWidth = 1.4;
+    aCtx.strokeRect(x0, y0, w0, h0);
 
-    hCtx.strokeStyle = '#949494';
-    hCtx.lineWidth = 1.5;
-    hCtx.strokeRect(px + 28, panelTop, panelW - 56, panelBottom - panelTop);
+    aCtx.strokeStyle = 'rgba(255, 251, 242, 0.36)';
+    aCtx.lineWidth = 1.1;
+    aCtx.strokeRect(x0 + 4, y0 + 4, w0 - 8, h0 - 8);
+
+    hCtx.strokeStyle = '#9A9A9A';
+    hCtx.lineWidth = 1.8;
+    hCtx.strokeRect(x0, y0, w0, h0);
+
+    if (roomIndex === 1) {
+      drawRococoCornerScroll(aCtx, x0 + 8, y0 + 8, 1, 1, 'rgba(142, 118, 82, 0.22)');
+      drawRococoCornerScroll(aCtx, x0 + w0 - 8, y0 + 8, -1, 1, 'rgba(142, 118, 82, 0.22)');
+      drawRococoCornerScroll(aCtx, x0 + 8, y0 + h0 - 8, 1, -1, 'rgba(142, 118, 82, 0.22)');
+      drawRococoCornerScroll(aCtx, x0 + w0 - 8, y0 + h0 - 8, -1, -1, 'rgba(142, 118, 82, 0.22)');
+    }
   }
 
-  // 5. Lower Wainscoting Dado Panels with subtle Rococo center ornament
-  const dadoTop = height - 110;
-  const dadoBottom = height - 22;
+  // 5. Lower Wainscoting Dado Rail & Molded Panels
+  const dadoTop = height - 116;
+  const dadoBottom = height - 18;
+
+  if (roomIndex === 0) {
+    aCtx.fillStyle = 'rgba(66, 48, 32, 0.22)';
+    aCtx.fillRect(0, dadoTop, width, dadoBottom - dadoTop);
+  }
+
+  aCtx.strokeStyle = 'rgba(78, 58, 38, 0.28)';
+  aCtx.lineWidth = 2;
+  aCtx.beginPath();
+  aCtx.moveTo(0, dadoTop);
+  aCtx.lineTo(width, dadoTop);
+  aCtx.stroke();
+
   const dadoStep = 128;
   for (let x = 0; x < width; x += dadoStep) {
-    aCtx.strokeStyle = 'rgba(150, 136, 114, 0.20)';
-    aCtx.lineWidth = 1.2;
-    aCtx.strokeRect(x + 14, dadoTop + 8, dadoStep - 28, dadoBottom - dadoTop - 16);
+    aCtx.strokeStyle = 'rgba(84, 64, 44, 0.24)';
+    aCtx.lineWidth = 1.4;
+    aCtx.strokeRect(x + 14, dadoTop + 10, dadoStep - 28, dadoBottom - dadoTop - 20);
 
-    aCtx.strokeStyle = 'rgba(255, 252, 246, 0.40)';
-    aCtx.strokeRect(x + 17, dadoTop + 11, dadoStep - 34, dadoBottom - dadoTop - 22);
+    aCtx.strokeStyle = 'rgba(255, 250, 240, 0.30)';
+    aCtx.lineWidth = 1;
+    aCtx.strokeRect(x + 18, dadoTop + 14, dadoStep - 36, dadoBottom - dadoTop - 28);
 
-    hCtx.strokeStyle = '#989898';
-    hCtx.lineWidth = 1.6;
-    hCtx.strokeRect(x + 14, dadoTop + 8, dadoStep - 28, dadoBottom - dadoTop - 16);
-
-    drawSubtleRococoFiligree(
-      aCtx,
-      x + dadoStep * 0.5,
-      (dadoTop + dadoBottom) * 0.5 + 2,
-      0.58,
-      'rgba(152, 138, 116, 0.16)'
-    );
+    hCtx.strokeStyle = '#9E9E9E';
+    hCtx.lineWidth = 2;
+    hCtx.strokeRect(x + 14, dadoTop + 10, dadoStep - 28, dadoBottom - dadoTop - 20);
   }
 
-  // 6. Fine cotton-rag / lime-wash micro-grain
+  // 6. Fine archival cotton-plaster micro-grain
   const imgData = aCtx.getImageData(0, 0, width, height);
   const d = imgData.data;
   for (let i = 0; i < d.length; i += 4) {
@@ -240,7 +287,7 @@ export function createGalleryWallMaps(): ArchitecturalPBRSet {
   }
   aCtx.putImageData(imgData, 0, 0);
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.05);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.15);
 
   const albedoMap = new THREE.CanvasTexture(albedoCanvas);
   albedoMap.wrapS = THREE.RepeatWrapping;
@@ -272,9 +319,9 @@ export function createGalleryWallMaps(): ArchitecturalPBRSet {
 }
 
 /**
- * Generates honed Pale Parisian Limestone (Pierre de Paris) maps for pilasters, moldings, and archway.
+ * Clean, fine-grained honed architectural limestone.
  */
-export function createTravertineStoneMaps(): ArchitecturalPBRSet {
+export function createLimestoneMaps(): ArchitecturalPBRSet {
   const size = 512;
 
   const albedoCanvas = document.createElement('canvas');
@@ -292,52 +339,40 @@ export function createTravertineStoneMaps(): ArchitecturalPBRSet {
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  // Pale, silky Parisian chalk-limestone base (never dark brown wood)
-  aCtx.fillStyle = '#E7E0D3';
+  aCtx.fillStyle = '#E5DAC6';
   aCtx.fillRect(0, 0, size, size);
 
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
 
-  rCtx.fillStyle = '#DEDEDE';
+  rCtx.fillStyle = '#DCDCDC';
   rCtx.fillRect(0, 0, size, size);
 
-  // Subtle oolitic limestone flecks & soft mineral warmth
-  for (let i = 0; i < 95; i++) {
-    const x = hash2(i, 2.1) * size;
-    const y = hash2(i, 6.7) * size;
-    const rx = 14 + hash2(i, 3.4) * 44;
-    const ry = 4 + hash2(i, 9.2) * 10;
-    const isLight = i % 2 === 0;
-
-    aCtx.fillStyle = isLight
-      ? 'rgba(255, 253, 248, 0.22)'
-      : 'rgba(182, 170, 152, 0.12)';
+  for (let i = 0; i < 160; i++) {
+    const x = hash2(i, 3.1) * size;
+    const y = hash2(i, 7.9) * size;
+    const len = 24 + hash2(i, 5.2) * 68;
+    aCtx.strokeStyle =
+      i % 2 === 0 ? 'rgba(255, 251, 242, 0.14)' : 'rgba(138, 118, 92, 0.10)';
+    aCtx.lineWidth = 1;
     aCtx.beginPath();
-    aCtx.ellipse(x, y, rx, ry, (hash2(i, 5.5) - 0.5) * 0.25, 0, Math.PI * 2);
-    aCtx.fill();
-
-    if (!isLight && i % 3 === 0) {
-      hCtx.fillStyle = 'rgba(116, 116, 116, 0.25)';
-      hCtx.beginPath();
-      hCtx.ellipse(x, y, rx * 0.5, ry * 0.5, 0, 0, Math.PI * 2);
-      hCtx.fill();
-    }
+    aCtx.moveTo(x, y);
+    aCtx.lineTo(x, y + len);
+    aCtx.stroke();
   }
 
-  // Fine honed limestone grain
   const imgData = aCtx.getImageData(0, 0, size, size);
   const d = imgData.data;
   for (let i = 0; i < d.length; i += 4) {
     const n = (Math.sin(i * 19.31) * 43758.5453) % 1;
-    const delta = (n - 0.5) * 7;
+    const delta = (n - 0.5) * 6;
     d[i] = Math.min(255, Math.max(0, d[i] + delta));
     d[i + 1] = Math.min(255, Math.max(0, d[i + 1] + delta));
     d[i + 2] = Math.min(255, Math.max(0, d[i + 2] + delta));
   }
   aCtx.putImageData(imgData, 0, 0);
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.0);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 0.8);
 
   const albedoMap = new THREE.CanvasTexture(albedoCanvas);
   albedoMap.wrapS = THREE.RepeatWrapping;
@@ -364,3 +399,5 @@ export function createTravertineStoneMaps(): ArchitecturalPBRSet {
     },
   };
 }
+
+export const createTravertineStoneMaps = createLimestoneMaps;

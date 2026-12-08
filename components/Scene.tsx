@@ -78,7 +78,7 @@ export const Scene: React.FC = () => {
     }
     const timer = window.setTimeout(() => {
       setLabelsVisible(true);
-    }, 150);
+    }, 140);
     return () => window.clearTimeout(timer);
   }, [isMoving]);
 
@@ -86,13 +86,12 @@ export const Scene: React.FC = () => {
     'Gallery Motion & Curve',
     {
       wallRadius: { value: 15, min: 11, max: 24, step: 0.5 },
-      wallBayArc: { value: 0.55, min: 0.44, max: 0.66, step: 0.01 },
-      smoothTime: { value: 0.38, min: 0.25, max: 0.6, step: 0.01 },
-      maxWallsPerSec: { value: 1.85, min: 1.0, max: 2.0, step: 0.05 },
+      wallBayArc: { value: 0.54, min: 0.44, max: 0.66, step: 0.01 },
+      smoothTime: { value: 0.34, min: 0.22, max: 0.6, step: 0.01 },
+      maxWallsPerSec: { value: 2.0, min: 1.0, max: 2.4, step: 0.05 },
     }
   );
 
-  // All 60fps motion refs declared cleanly at the top level of Scene
   const motionRef = useRef(createInitialMotionController(0));
   const springWallRef = useRef(0);
   const hoveredAngleRef = useRef<number | null>(null);
@@ -134,18 +133,18 @@ export const Scene: React.FC = () => {
 
       if (
         m.mode === 'tween' &&
-        m.tweenElapsed > 0.14 &&
+        m.tweenElapsed > 0.12 &&
         Math.sign(m.targetWall - m.position) === delta
       ) {
         m.mode = 'cruise';
         m.cruiseDir = delta;
-        m.cruiseElapsed = 0.3;
+        m.cruiseElapsed = 0.28;
         m.targetWall = nextWall;
 
         settleTimerRef.current = window.setTimeout(() => {
-          m.targetWall = snapToValidArtworkWall(m.position + delta * 0.35, delta);
+          m.targetWall = snapToValidArtworkWall(m.position + delta * 0.4, delta);
           m.mode = 'settle';
-        }, 320);
+        }, 300);
         return;
       }
 
@@ -154,7 +153,7 @@ export const Scene: React.FC = () => {
       m.tweenStartWall = m.position;
       m.targetWall = nextWall;
       m.tweenElapsed = 0;
-      m.tweenDuration = span > 1.4 ? 1.7 : 0.85;
+      m.tweenDuration = span > 1.4 ? 1.55 : 0.78;
     },
     [reducedMotion, triggerReducedSnap]
   );
@@ -185,11 +184,12 @@ export const Scene: React.FC = () => {
       m.tweenStartWall = m.position;
       m.targetWall = target;
       m.tweenElapsed = 0;
-      m.tweenDuration = dist > 1.4 ? 1.7 : 0.85;
+      m.tweenDuration = dist > 1.4 ? 1.55 : 0.78;
     },
     [reducedMotion, triggerReducedSnap]
   );
 
+  // Forward momentum projection so a gentle trackpad swipe walks cleanly to the next bay
   const schedulePostGlideSettle = useCallback(() => {
     if (settleTimerRef.current !== null) {
       window.clearTimeout(settleTimerRef.current);
@@ -199,7 +199,7 @@ export const Scene: React.FC = () => {
       if (m.mode === 'glide') {
         const bias = Math.sign(m.velocity || m.glideInputVel);
         m.glideInputVel = 0;
-        m.targetWall = snapToValidArtworkWall(m.position + m.velocity * 0.12, bias);
+        m.targetWall = snapToValidArtworkWall(m.position + m.velocity * 0.44, bias);
         m.mode = 'settle';
       }
       settleTimerRef.current = null;
@@ -213,7 +213,7 @@ export const Scene: React.FC = () => {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (Math.abs(rawDelta) < 0.5) return;
+      if (Math.abs(rawDelta) < 0.4) return;
 
       if (reducedMotion) {
         requestStep(rawDelta > 0 ? 1 : -1);
@@ -221,7 +221,7 @@ export const Scene: React.FC = () => {
       }
 
       const m = motionRef.current;
-      const scale = e.deltaMode === 1 ? 0.18 : 0.0085;
+      const scale = e.deltaMode === 1 ? 0.36 : 0.022;
       const impulse = rawDelta * scale;
 
       if (m.mode !== 'glide') {
@@ -231,7 +231,7 @@ export const Scene: React.FC = () => {
 
       m.glideInputVel = Math.max(
         -maxWallsPerSec,
-        Math.min(maxWallsPerSec, m.glideInputVel * 0.65 + impulse)
+        Math.min(maxWallsPerSec, m.glideInputVel * 0.86 + impulse)
       );
 
       schedulePostGlideSettle();
@@ -258,7 +258,7 @@ export const Scene: React.FC = () => {
         heldDir = null;
         const m = motionRef.current;
         if (m.mode === 'cruise') {
-          m.targetWall = snapToValidArtworkWall(m.position + dir * 0.25, dir);
+          m.targetWall = snapToValidArtworkWall(m.position + dir * 0.32, dir);
           m.mode = 'settle';
         }
       }
@@ -280,9 +280,9 @@ export const Scene: React.FC = () => {
           const m = motionRef.current;
           m.mode = 'cruise';
           m.cruiseDir = dir;
-          m.cruiseElapsed = 0.22;
+          m.cruiseElapsed = 0.24;
         }
-      }, 260);
+      }, 240);
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -324,8 +324,8 @@ export const Scene: React.FC = () => {
 
     const m = motionRef.current;
     m.mode = 'glide';
-    const dragVel = -dx / 380 / dt;
-    m.glideInputVel = Math.max(-maxWallsPerSec, Math.min(maxWallsPerSec, dragVel * 0.55));
+    const dragVel = -dx / 230 / dt;
+    m.glideInputVel = Math.max(-maxWallsPerSec, Math.min(maxWallsPerSec, dragVel * 0.78));
   };
 
   const handlePointerUp = () => {
@@ -397,7 +397,7 @@ export const Scene: React.FC = () => {
         width: '100dvw',
         height: '100dvh',
         overflow: 'hidden',
-        background: '#2D241C',
+        background: '#382C21',
         cursor: 'grab',
       }}
     >
@@ -419,12 +419,12 @@ export const Scene: React.FC = () => {
       />
 
       <Canvas
-        dpr={[0.75, 1]}
-        camera={{ position: [0, 1.5, 6.4], fov: 41, near: 0.1, far: 60 }}
+        dpr={[0.85, 1.25]}
+        camera={{ position: [0, 1.52, 5.15], fov: 40, near: 0.1, far: 60 }}
       >
-        <color attach="background" args={['#8F8679']} />
-        <hemisphereLight args={['#FFFDF9', '#B8AFA0', 1.45]} />
-        <directionalLight position={[0, 4.5, 4]} intensity={0.65} color="#FFFBF2" />
+        <color attach="background" args={['#382C21']} />
+        <hemisphereLight args={['#FFF7E6', '#5A4634', 1.4]} />
+        <directionalLight position={[0, 4.5, 4.2]} intensity={0.85} color="#FFF2DC" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
@@ -438,6 +438,7 @@ export const Scene: React.FC = () => {
 
         <CurvedWall
           wallRadius={wallRadius}
+          roomIndex={roomIndex}
           springPosRef={springWallRef}
           hoveredAngleRef={hoveredAngleRef}
           doorwayLightDipRef={doorwayLightDipRef}
@@ -447,6 +448,7 @@ export const Scene: React.FC = () => {
           <Pillar
             key={`pillar-${edge}`}
             globalBayEdge={edge}
+            roomIndex={roomIndex}
             springWallRef={springWallRef}
             wallRadius={wallRadius}
             wallBayArc={wallBayArc}
@@ -485,11 +487,11 @@ export const Scene: React.FC = () => {
 
         <ContactShadows
           position={[0, -0.56, 1.5]}
-          opacity={0.35}
+          opacity={0.4}
           scale={20}
-          blur={2.6}
+          blur={2.5}
           far={4}
-          color="#1E1710"
+          color="#1C140E"
         />
       </Canvas>
 
@@ -507,6 +509,62 @@ export const Scene: React.FC = () => {
       />
 
       <div
+        style={{
+          position: 'fixed',
+          top: 18,
+          left: 22,
+          zIndex: 10,
+          background: '#F7F1E5',
+          border: '1px solid rgba(62, 53, 40, 0.28)',
+          padding: '7px 14px',
+          fontFamily: 'Georgia, serif',
+          fontSize: '12.5px',
+          color: '#2D251B',
+          opacity: 0.92,
+        }}
+      >
+        <strong>{roomMeta.title}</strong> · {roomMeta.era} — Bay {localWallIndex + 1} of{' '}
+        {WALLS_PER_ROOM}
+        {showDebug ? ` · Scale: ${TOTAL_ARTWORKS} works` : ''}
+      </div>
+
+      {displayWork && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 18,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '8px',
+            background: '#F7F1E5',
+            border: '1px solid rgba(62, 53, 40, 0.28)',
+            padding: '9px 18px',
+            fontFamily: 'Georgia, serif',
+            color: '#2D251B',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+            <button
+              type="button"
+              onClick={() => requestStep(-1)}
+              disabled={roomIndex === 0 && localWallIndex === 0}
+              style={{
+                background: 'none',
+                border: '1px solid rgba(62,53,40,0.28)',
+                padding: '4px 10px',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                fontSize: '12.5px',
+              }}
+            >
+              {prevButtonLabel}
+            </button>
+
+            <div
               style={{
                 textAlign: 'center',
                 minWidth: '250px',
@@ -537,56 +595,6 @@ export const Scene: React.FC = () => {
                 }}
               >
                 {displayWork.artist}, {displayWork.year} · {displayWork.museum}
-              </div>
-            </div>
-
-      {displayWork && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 18,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '8px',
-            background: '#F7F1E5',
-            border: '1px solid rgba(62, 53, 40, 0.24)',
-            padding: '9px 18px',
-            fontFamily: 'Georgia, serif',
-            color: '#2D251B',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <button
-              type="button"
-              onClick={() => requestStep(-1)}
-              disabled={roomIndex === 0 && localWallIndex === 0}
-              style={{
-                background: 'none',
-                border: '1px solid rgba(62,53,40,0.28)',
-                padding: '4px 10px',
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-                fontSize: '12.5px',
-              }}
-            >
-              {prevButtonLabel}
-            </button>
-
-            <div
-              style={{
-                textAlign: 'center',
-                minWidth: '250px',
-                opacity: labelsVisible ? 1 : 0,
-                transition: `opacity ${labelsVisible ? 240 : 120}ms ease-out`,
-              }}
-            >
-              <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{displayWork.title}</div>
-              <div style={{ fontSize: '11.5px', fontStyle: 'italic', color: '#685B4A' }}>
-                {displayWork.artist}, {displayWork.year} · Glide or use ← → to walk
               </div>
             </div>
 

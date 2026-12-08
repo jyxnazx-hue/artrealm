@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { createGalleryWallMaps, createTravertineStoneMaps } from './classicalMaterials';
+import { createGalleryWallMaps, createLimestoneMaps } from './classicalMaterials';
 
 interface CurvedWallProps {
   wallRadius: number;
+  roomIndex: number;
   springPosRef: React.MutableRefObject<number>;
   hoveredAngleRef: React.MutableRefObject<number | null>;
   doorwayLightDipRef: React.MutableRefObject<number>;
@@ -12,6 +13,7 @@ interface CurvedWallProps {
 
 export const CurvedWall: React.FC<CurvedWallProps> = ({
   wallRadius,
+  roomIndex,
   springPosRef,
   hoveredAngleRef,
   doorwayLightDipRef,
@@ -22,21 +24,26 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
   const wallHeight = 4.15;
   const arcAngle = Math.PI * 0.56;
 
-  const wallMaps = useMemo(() => createGalleryWallMaps(), []);
-  const stoneMaps = useMemo(() => createTravertineStoneMaps(), []);
+  const wallMaps = useMemo(() => createGalleryWallMaps(roomIndex), [roomIndex]);
+  const stoneMaps = useMemo(() => createLimestoneMaps(), []);
 
   useEffect(() => {
     return () => {
       wallMaps.dispose();
+    };
+  }, [wallMaps]);
+
+  useEffect(() => {
+    return () => {
       stoneMaps.dispose();
     };
-  }, [wallMaps, stoneMaps]);
+  }, [stoneMaps]);
 
   const {
     cylinderGeo,
     crownFaceGeo,
     crownLipGeo,
-    giltFilletGeo,
+    walnutTrimGeo,
     railFaceGeo,
     railLipGeo,
     coveStripGeo,
@@ -56,30 +63,30 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     );
     mainWall.scale(-1, 1, 1);
 
-    // Soft Impressionist gallery daylight gradient across the curved plaster
+    // Beloved Cream-Parchment Center -> Rich Espresso-Umber Wing Vignette
     const uvAttr = mainWall.attributes.uv;
     const colors = new Float32Array(uvAttr.count * 3);
-    const centerTint = new THREE.Color('#FFFDF9');
-    const midTint = new THREE.Color('#DDD4C4');
-    const wingTint = new THREE.Color('#8E8476');
-    const coveTint = new THREE.Color('#FFFBF2');
+    const centerTint = new THREE.Color('#FFF9EE');
+    const midTint = new THREE.Color('#C5B193');
+    const wingTint = new THREE.Color('#47382B');
+    const coveTint = new THREE.Color('#FFF4DE');
     const tmp = new THREE.Color();
 
     for (let i = 0; i < uvAttr.count; i++) {
       const u = uvAttr.getX(i);
       const v = uvAttr.getY(i);
-      const dx = (u - 0.5) * 1.65;
-      const dy = (v - 0.5) * 1.48;
-      const radial = Math.min(1.4, Math.hypot(dx, dy));
+      const dx = (u - 0.5) * 1.72;
+      const dy = (v - 0.5) * 1.56;
+      const radial = Math.min(1.42, Math.hypot(dx, dy));
 
-      if (radial < 0.65) {
-        tmp.lerpColors(centerTint, midTint, radial / 0.65);
+      if (radial < 0.62) {
+        tmp.lerpColors(centerTint, midTint, radial / 0.62);
       } else {
-        tmp.lerpColors(midTint, wingTint, Math.min(1, (radial - 0.65) / 0.65));
+        tmp.lerpColors(midTint, wingTint, Math.min(1, (radial - 0.62) / 0.72));
       }
 
-      if (v > 0.88) {
-        const coveFactor = ((v - 0.88) / 0.12) * 0.24;
+      if (v > 0.89) {
+        const coveFactor = ((v - 0.89) / 0.11) * 0.25;
         tmp.lerp(coveTint, coveFactor);
       }
 
@@ -90,9 +97,9 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     mainWall.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
     const crownFace = new THREE.CylinderGeometry(
-      wallRadius - 0.075,
-      wallRadius - 0.075,
-      0.1,
+      wallRadius - 0.085,
+      wallRadius - 0.085,
+      0.11,
       96,
       1,
       true,
@@ -102,7 +109,7 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     crownFace.scale(-1, 1, 1);
 
     const crownLip = new THREE.RingGeometry(
-      wallRadius - 0.075,
+      wallRadius - 0.085,
       wallRadius,
       96,
       1,
@@ -110,18 +117,18 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
       arcAngle
     );
 
-    // Delicate antique champagne-gilt bead running along the lower edge of the crown molding
-    const giltFillet = new THREE.CylinderGeometry(
-      wallRadius - 0.078,
-      wallRadius - 0.078,
-      0.014,
+    // Dark espresso-walnut architectural shadow bead beneath the crown cornice
+    const walnutTrim = new THREE.CylinderGeometry(
+      wallRadius - 0.088,
+      wallRadius - 0.088,
+      0.018,
       96,
       1,
       true,
       thetaStart,
       arcAngle
     );
-    giltFillet.scale(-1, 1, 1);
+    walnutTrim.scale(-1, 1, 1);
 
     const coveStrip = new THREE.CylinderGeometry(
       wallRadius - 0.018,
@@ -136,9 +143,9 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     coveStrip.scale(-1, 1, 1);
 
     const railFace = new THREE.CylinderGeometry(
-      wallRadius - 0.04,
-      wallRadius - 0.04,
-      0.048,
+      wallRadius - 0.045,
+      wallRadius - 0.045,
+      0.05,
       96,
       1,
       true,
@@ -148,7 +155,7 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     railFace.scale(-1, 1, 1);
 
     const railLip = new THREE.RingGeometry(
-      wallRadius - 0.04,
+      wallRadius - 0.045,
       wallRadius,
       96,
       1,
@@ -160,7 +167,7 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
       cylinderGeo: mainWall,
       crownFaceGeo: crownFace,
       crownLipGeo: crownLip,
-      giltFilletGeo: giltFillet,
+      walnutTrimGeo: walnutTrim,
       railFaceGeo: railFace,
       railLipGeo: railLip,
       coveStripGeo: coveStrip,
@@ -183,103 +190,100 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     const light = hoverLightRef.current;
     if (light) {
       const hoverTheta = hoveredAngleRef.current;
-      const targetIntensity = hoverTheta !== null ? 1.85 : 0.35;
+      const targetIntensity = hoverTheta !== null ? 2.4 : 0.65;
       const theta = hoverTheta ?? 0;
-      const r = wallRadius - 0.95;
+      const r = wallRadius - 1.1;
 
-      const alpha = 1 - Math.exp(-dt * 8.5);
+      const alpha = 1 - Math.exp(-dt * 9);
       const targetX = Math.sin(theta) * r;
       const targetZ = -Math.cos(theta) * r;
 
       light.position.x += (targetX - light.position.x) * alpha;
       light.position.z += (targetZ - light.position.z) * alpha;
-      light.position.y = 0.45;
+      light.position.y = 0.55;
       light.intensity += (targetIntensity - light.intensity) * alpha;
     }
   });
 
   return (
     <group position={[0, 1.5, wallRadius]}>
-      {/* Main concave lime-plaster & subtle Rococo boiserie wall */}
+      {/* Main concave cream-parchment & movement-styled boiserie wall */}
       <mesh geometry={cylinderGeo} receiveShadow>
         <meshStandardMaterial
           ref={wallMatRef}
           map={wallMaps.albedoMap}
           normalMap={wallMaps.normalMap}
-          normalScale={new THREE.Vector2(0.38, 0.38)}
+          normalScale={new THREE.Vector2(0.45, 0.45)}
           roughnessMap={wallMaps.roughnessMap}
-          roughness={0.9}
+          roughness={0.88}
           metalness={0.02}
           vertexColors
           side={THREE.FrontSide}
         />
       </mesh>
 
-      {/* Soft gallery spotlight pool behind hovered artwork */}
+      {/* Focused warm museum spotlight illuminating active & hovered works */}
       <pointLight
         ref={hoverLightRef}
-        position={[0, 0.45, -(wallRadius - 0.95)]}
-        color="#FFF5E0"
-        intensity={0.35}
-        distance={7.5}
+        position={[0, 0.55, -(wallRadius - 1.1)]}
+        color="#FFF0D4"
+        intensity={0.65}
+        distance={8.5}
         decay={2}
       />
 
-      {/* Warm cove-light line at upper ceiling junction */}
+      {/* Thin warm cove-light line where wall meets ceiling */}
       <mesh geometry={coveStripGeo} position={[0, wallHeight * 0.5 - 0.014, 0]}>
-        <meshBasicMaterial color="#FFF8EA" />
+        <meshBasicMaterial color="#FFF6E2" />
       </mesh>
 
-      {/* Smooth pale limestone crown cornice */}
+      {/* Molded cream-limestone crown cornice */}
       <mesh geometry={crownFaceGeo} position={[0, wallHeight * 0.5 - 0.075, 0]}>
         <meshStandardMaterial
           map={stoneMaps.albedoMap}
-          normalMap={stoneMaps.normalMap}
-          normalScale={new THREE.Vector2(0.3, 0.3)}
-          roughness={0.82}
-          color="#EFE9DD"
+          roughness={0.8}
+          color="#EAE0CE"
         />
       </mesh>
-      <mesh geometry={giltFilletGeo} position={[0, wallHeight * 0.5 - 0.125, 0]}>
-        <meshStandardMaterial color="#C8B48A" roughness={0.48} metalness={0.35} />
+      {/* Dark espresso-brown architectural accent bead */}
+      <mesh geometry={walnutTrimGeo} position={[0, wallHeight * 0.5 - 0.132, 0]}>
+        <meshStandardMaterial color="#3D2E21" roughness={0.6} />
       </mesh>
       <mesh
         geometry={crownLipGeo}
-        position={[0, wallHeight * 0.5 - 0.13, 0]}
+        position={[0, wallHeight * 0.5 - 0.14, 0]}
+        rotation={[Math.PI / 2, 0, 0]}
+      >
+        <meshStandardMaterial
+          map={stoneMaps.albedoMap}
+          roughness={0.84}
+          color="#C2B196"
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Horizontal picture rail ~0.4m below ceiling */}
+      <mesh geometry={railFaceGeo} position={[0, wallHeight * 0.5 - 0.42, 0]}>
+        <meshStandardMaterial
+          map={stoneMaps.albedoMap}
+          roughness={0.8}
+          color="#DFD3BE"
+        />
+      </mesh>
+      <mesh
+        geometry={railLipGeo}
+        position={[0, wallHeight * 0.5 - 0.445, 0]}
         rotation={[Math.PI / 2, 0, 0]}
       >
         <meshStandardMaterial
           map={stoneMaps.albedoMap}
           roughness={0.85}
-          color="#D5CEC0"
+          color="#9E8B70"
           side={THREE.DoubleSide}
         />
       </mesh>
 
-      {/* Smooth horizontal picture rail ~0.4m below ceiling */}
-      <mesh geometry={railFaceGeo} position={[0, wallHeight * 0.5 - 0.42, 0]}>
-        <meshStandardMaterial
-          map={stoneMaps.albedoMap}
-          normalMap={stoneMaps.normalMap}
-          normalScale={new THREE.Vector2(0.3, 0.3)}
-          roughness={0.82}
-          color="#E7E0D3"
-        />
-      </mesh>
-      <mesh
-        geometry={railLipGeo}
-        position={[0, wallHeight * 0.5 - 0.444, 0]}
-        rotation={[Math.PI / 2, 0, 0]}
-      >
-        <meshStandardMaterial
-          map={stoneMaps.albedoMap}
-          roughness={0.86}
-          color="#C9C0B0"
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      {/* Airy French limestone ceiling band */}
+      {/* Deep warm umber architectural ceiling band */}
       <mesh position={[0, wallHeight * 0.5 + 0.005, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <ringGeometry
           args={[
@@ -291,10 +295,10 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
             arcAngle * 1.3,
           ]}
         />
-        <meshStandardMaterial color="#8F8679" roughness={0.92} side={THREE.DoubleSide} />
+        <meshStandardMaterial color="#3A2E23" roughness={0.92} side={THREE.DoubleSide} />
       </mesh>
 
-      {/* Pale honed limestone gallery floor band */}
+      {/* Rich espresso-walnut museum parquet/stone floor band */}
       <mesh position={[0, -wallHeight * 0.5 - 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry
           args={[
@@ -308,10 +312,8 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
         />
         <meshStandardMaterial
           map={stoneMaps.albedoMap}
-          normalMap={stoneMaps.normalMap}
-          normalScale={new THREE.Vector2(0.3, 0.3)}
-          roughness={0.86}
-          color="#867D70"
+          roughness={0.84}
+          color="#382C21"
           side={THREE.DoubleSide}
         />
       </mesh>
