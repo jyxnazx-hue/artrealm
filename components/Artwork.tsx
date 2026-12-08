@@ -45,13 +45,13 @@ const SHADOW_GLOW_FRAG = `
     vec2 p = abs(vUv - 0.5) * 2.0;
     vec2 q = max(p - vec2(0.54, 0.54), 0.0);
     float boxDist = length(q);
-    float shadow = exp(-boxDist * boxDist * 26.0) * 0.44;
+    float shadow = exp(-boxDist * boxDist * 26.0) * 0.46;
 
     float radial = length((vUv - 0.5) * 2.0);
     float halo = pow(clamp(1.0 - radial, 0.0, 1.0), 2.4) * uGlowOpacity;
 
-    vec3 col = mix(vec3(0.16, 0.11, 0.07), uGlowColor, clamp(halo * 2.2, 0.0, 1.0));
-    float alpha = clamp(shadow + halo, 0.0, 0.74);
+    vec3 col = mix(vec3(0.14, 0.10, 0.06), uGlowColor, clamp(halo * 2.2, 0.0, 1.0));
+    float alpha = clamp(shadow + halo, 0.0, 0.76);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -121,8 +121,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
   }, [work.imageUrl]);
 
   const isCenterSlot = work.slotInWall === 1;
-  const maxHeight = isCenterSlot ? 1.44 : 1.30;
-  const maxWidth = isCenterSlot ? 1.84 : 1.66;
+  const maxHeight = isCenterSlot ? 1.46 : 1.32;
+  const maxWidth = isCenterSlot ? 1.86 : 1.68;
 
   let width = maxHeight * work.aspectRatio;
   let height = maxHeight;
@@ -131,11 +131,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
     height = width / work.aspectRatio;
   }
 
-  const matMargin = 0.048;
-  const railWidth = 0.078;
+  // Historic Museum Oil-Painting Frame Proportions (Carved Gold Molding + Aged-Gilt Liner)
+  const linerWidth = 0.028;
+  const railWidth = 0.082;
   const frameDepth = 0.056;
-  const innerW = width + matMargin * 2;
-  const innerH = height + matMargin * 2;
+  const innerW = width + linerWidth * 2;
+  const innerH = height + linerWidth * 2;
   const outerW = innerW + railWidth * 2;
   const outerH = innerH + railWidth * 2;
 
@@ -224,10 +225,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* Thin Dark Bronze Frame Backing (front face at z = 0.50 * frameDepth, strictly behind painting) */}
-      <mesh position={[0, 0, frameDepth * 0.25]} castShadow>
-        <boxGeometry args={[outerW, outerH, frameDepth * 0.5]} />
-        <meshStandardMaterial color="#4A371E" roughness={0.54} metalness={0.35} />
+      {/* Dark Patinated Bronze Frame Backing (strictly behind canvas) */}
+      <mesh position={[0, 0, frameDepth * 0.24]} castShadow>
+        <boxGeometry args={[outerW, outerH, frameDepth * 0.48]} />
+        <meshStandardMaterial color="#443218" roughness={0.54} metalness={0.35} />
       </mesh>
 
       {/* 4 Sculpted Carved Antique-Gold Frame Rails */}
@@ -236,10 +237,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <meshStandardMaterial
           map={frameMaps.albedoMap}
           normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.1, 1.1)}
+          normalScale={new THREE.Vector2(1.2, 1.2)}
           roughnessMap={frameMaps.roughnessMap}
-          roughness={0.44}
-          metalness={0.58}
+          roughness={0.42}
+          metalness={0.62}
         />
       </mesh>
 
@@ -251,10 +252,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <meshStandardMaterial
           map={frameMaps.albedoMap}
           normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.1, 1.1)}
+          normalScale={new THREE.Vector2(1.2, 1.2)}
           roughnessMap={frameMaps.roughnessMap}
-          roughness={0.44}
-          metalness={0.58}
+          roughness={0.42}
+          metalness={0.62}
         />
       </mesh>
 
@@ -266,10 +267,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <meshStandardMaterial
           map={frameMaps.albedoMap}
           normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.1, 1.1)}
+          normalScale={new THREE.Vector2(1.2, 1.2)}
           roughnessMap={frameMaps.roughnessMap}
-          roughness={0.44}
-          metalness={0.58}
+          roughness={0.42}
+          metalness={0.62}
         />
       </mesh>
 
@@ -281,14 +282,14 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <meshStandardMaterial
           map={frameMaps.albedoMap}
           normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.1, 1.1)}
+          normalScale={new THREE.Vector2(1.2, 1.2)}
           roughnessMap={frameMaps.roughnessMap}
-          roughness={0.44}
-          metalness={0.58}
+          roughness={0.42}
+          metalness={0.62}
         />
       </mesh>
 
-      {/* 4 Sculpted Corner Acanthus Cartouche Bosses */}
+      {/* 4 Sculpted Octagonal Corner Acanthus Medallions (organic relief, zero boxy cubes) */}
       {(
         [
           [-1, 1],
@@ -298,66 +299,64 @@ export const Artwork: React.FC<ArtworkProps> = ({
         ] as const
       ).map(([sx, sy], idx) => (
         <group
-          key={`corner-cartouche-${idx}`}
+          key={`corner-medallion-${idx}`}
           position={[
             sx * (innerW * 0.5 + railWidth * 0.52),
             sy * (innerH * 0.5 + railWidth * 0.52),
-            frameDepth + 0.005,
+            frameDepth + 0.003,
           ]}
         >
-          <mesh>
-            <boxGeometry args={[railWidth * 1.24, railWidth * 1.24, 0.014]} />
+          <mesh rotation={[Math.PI * 0.5, Math.PI * 0.125, 0]}>
+            <cylinderGeometry args={[railWidth * 0.68, railWidth * 0.74, 0.01, 8]} />
             <meshStandardMaterial
               map={frameMaps.albedoMap}
               normalMap={frameMaps.normalMap}
               color="#D4B778"
-              roughness={0.4}
-              metalness={0.62}
+              roughness={0.38}
+              metalness={0.65}
             />
           </mesh>
-          <mesh position={[sx * 0.01, sy * 0.01, 0.008]}>
-            <sphereGeometry args={[0.022, 12, 12]} />
-            <meshStandardMaterial color="#DFC486" roughness={0.36} metalness={0.68} />
+          <mesh rotation={[Math.PI * 0.5, 0, 0]} position={[0, 0, 0.005]}>
+            <cylinderGeometry args={[railWidth * 0.34, railWidth * 0.42, 0.008, 12]} />
+            <meshStandardMaterial color="#E6CA8A" roughness={0.34} metalness={0.7} />
           </mesh>
         </group>
       ))}
 
-      {/* Top & Bottom Center Crest Cartouche Ornaments */}
+      {/* Top & Bottom Center Crest Cartouche Medallions */}
       {([1, -1] as const).map((sy, idx) => (
         <group
           key={`center-crest-${idx}`}
-          position={[0, sy * (innerH * 0.5 + railWidth * 0.56), frameDepth + 0.006]}
+          position={[0, sy * (innerH * 0.5 + railWidth * 0.54), frameDepth + 0.004]}
         >
-          <mesh>
-            <boxGeometry args={[0.16, railWidth * 1.22, 0.014]} />
+          <mesh rotation={[Math.PI * 0.5, 0, 0]} scale={[1.55, 1, 0.85]}>
+            <cylinderGeometry args={[railWidth * 0.56, railWidth * 0.64, 0.01, 12]} />
             <meshStandardMaterial
               map={frameMaps.albedoMap}
               normalMap={frameMaps.normalMap}
               color="#D4B778"
-              roughness={0.4}
-              metalness={0.62}
+              roughness={0.38}
+              metalness={0.65}
             />
-          </mesh>
-          <mesh position={[0, sy * 0.006, 0.008]}>
-            <sphereGeometry args={[0.02, 12, 12]} />
-            <meshStandardMaterial color="#E5CA8C" roughness={0.35} metalness={0.68} />
           </mesh>
         </group>
       ))}
 
-      {/* Recessed Dark Shadow Rabbet (z = 0.72 * frameDepth) */}
-      <mesh position={[0, 0, frameDepth * 0.72]}>
-        <planeGeometry args={[innerW + 0.01, innerH + 0.01]} />
+      {/* Recessed Shadow Rabbet & Warm Aged-Gilt Inner Sight Liner (no bright white paper mat) */}
+      <mesh position={[0, 0, frameDepth * 0.71]}>
+        <planeGeometry args={[innerW + 0.008, innerH + 0.008]} />
         <meshBasicMaterial color="#24190F" toneMapped={false} />
       </mesh>
-
-      {/* Warm Cream Archival Linen Mat (z = 0.76 * frameDepth) */}
-      <mesh position={[0, 0, frameDepth * 0.76]}>
+      <mesh position={[0, 0, frameDepth * 0.74]}>
         <planeGeometry args={[innerW, innerH]} />
-        <meshBasicMaterial color="#F6EFE2" toneMapped={false} />
+        <meshBasicMaterial color="#9E8252" toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 0, frameDepth * 0.77]}>
+        <planeGeometry args={[width + 0.014, height + 0.014]} />
+        <meshBasicMaterial color="#D8BC7E" toneMapped={false} />
       </mesh>
 
-      {/* Unlit Crisp Oil Painting Canvas (z = 0.81 * frameDepth — completely unobstructed) */}
+      {/* Unlit Crisp Oil Painting Canvas (toneMapped=false preserves true museum pigments) */}
       <mesh position={[0, 0, frameDepth * 0.81]}>
         <planeGeometry args={[width, height]} />
         {texture ? (

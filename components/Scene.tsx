@@ -370,7 +370,11 @@ export const Scene: React.FC = () => {
     () => ALL_ARTWORKS.filter((w) => w.globalWall === activeGlobalWall),
     [activeGlobalWall]
   );
-  const displayWork = hoveredWork ?? activeWallWorks[1] ?? activeWallWorks[0];
+  const centerWork = useMemo(
+    () => activeWallWorks.find((w) => w.slotInWall === 1) ?? activeWallWorks[0],
+    [activeWallWorks]
+  );
+  const displayWork = hoveredWork ?? centerWork;
 
   const hasNextRoom = roomIndex < TOTAL_ROOMS - 1;
   const hasPrevRoom = roomIndex > 0;

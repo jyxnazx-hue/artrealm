@@ -48,9 +48,9 @@ export const TOTAL_ARTWORKS = WORKS_PER_ROOM * TOTAL_ROOMS; // 36 works
 export const MAX_GLOBAL_WALL = (TOTAL_ROOMS - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
 
 export const ROOMS: RoomMeta[] = [
-  { index: 0, title: 'Gallery 01 · Dutch Golden Age & Baroque', era: '1610–1695' },
-  { index: 1, title: 'Gallery 02 · French Rococo & Still Life', era: '1715–1785' },
-  { index: 2, title: 'Gallery 03 · Classical Portraiture & Light', era: '1765–1890' },
+  { index: 0, title: 'Gallery 01 · Dutch Golden Age — Interiors & Light', era: '1610–1685' },
+  { index: 1, title: 'Gallery 02 · Dutch Golden Age — Still Life & Flora', era: '1615–1705' },
+  { index: 2, title: 'Gallery 03 · Baroque & Golden Age — Portraits & Landscapes', era: '1625–1695' },
 ];
 
 export const ALL_ARTWORKS: ArtworkItem[] = Array.from({ length: TOTAL_ARTWORKS }, (_, i) => {
