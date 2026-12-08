@@ -507,24 +507,38 @@ export const Scene: React.FC = () => {
       />
 
       <div
-        style={{
-          position: 'fixed',
-          top: 18,
-          left: 22,
-          zIndex: 10,
-          background: '#F7F1E5',
-          border: '1px solid rgba(62, 53, 40, 0.24)',
-          padding: '7px 14px',
-          fontFamily: 'Georgia, serif',
-          fontSize: '12.5px',
-          color: '#2D251B',
-          opacity: 0.85,
-        }}
-      >
-        <strong>{roomMeta.title}</strong> · {roomMeta.era} — Bay {localWallIndex + 1} of{' '}
-        {WALLS_PER_ROOM}
-        {showDebug ? ` · Scale test: ${TOTAL_ARTWORKS} works` : ''}
-      </div>
+              style={{
+                textAlign: 'center',
+                minWidth: '250px',
+                maxWidth: '340px',
+                opacity: labelsVisible ? 1 : 0,
+                transition: `opacity ${labelsVisible ? 240 : 120}ms ease-out`,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '13.5px',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {displayWork.title}
+              </div>
+              <div
+                style={{
+                  fontSize: '11.5px',
+                  fontStyle: 'italic',
+                  color: '#685B4A',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {displayWork.artist}, {displayWork.year} · {displayWork.museum}
+              </div>
+            </div>
 
       {displayWork && (
         <div

@@ -28,29 +28,29 @@ export interface RoomMeta {
 }
 
 const FALLBACK_SEEDS = [
-  { title: 'The Swing (Study)', artist: 'Jean-Honoré Fragonard', year: 1767, movement: 'Rococo', aspectRatio: 0.82, toneHex: '#9DA69C', glowHex: '#FFF1D4' },
-  { title: 'Diana Resting', artist: 'François Boucher', year: 1742, movement: 'Rococo', aspectRatio: 1.32, toneHex: '#B39F8E', glowHex: '#FFE8C2' },
-  { title: 'The Embarkation for Cythera', artist: 'Jean-Antoine Watteau', year: 1717, movement: 'Rococo', aspectRatio: 1.44, toneHex: '#A8A18C', glowHex: '#FFF0D0' },
-  { title: 'Impression, Sunrise', artist: 'Claude Monet', year: 1872, movement: 'Early Impressionism', aspectRatio: 1.31, toneHex: '#8A9AA3', glowHex: '#FFE4B5' },
-  { title: 'Harbor at Le Havre', artist: 'Eugène Boudin', year: 1873, movement: 'Early Impressionism', aspectRatio: 1.38, toneHex: '#9BA5A8', glowHex: '#FFF0D4' },
-  { title: 'The Seine at Port-Marly', artist: 'Alfred Sisley', year: 1875, movement: 'Early Impressionism', aspectRatio: 1.34, toneHex: '#8D9CA6', glowHex: '#FFEBC4' },
-  { title: 'Bal du moulin de la Galette', artist: 'Pierre-Auguste Renoir', year: 1876, movement: 'High Impressionism', aspectRatio: 1.32, toneHex: '#848A9C', glowHex: '#FFE2B0' },
-  { title: 'The Dance Class', artist: 'Edgar Degas', year: 1874, movement: 'High Impressionism', aspectRatio: 0.88, toneHex: '#9A9386', glowHex: '#FFF3D6' },
-  { title: 'The Child’s Bath', artist: 'Mary Cassatt', year: 1893, movement: 'High Impressionism', aspectRatio: 0.78, toneHex: '#8F9C99', glowHex: '#FFE9C8' },
+  { title: 'The Dancing Couple', artist: 'Jan Steen', year: 1663, movement: 'Dutch Golden Age', aspectRatio: 1.38, toneHex: '#7B6956', glowHex: '#FFE4B8' },
+  { title: 'Two Women at a Window', artist: 'Bartolomé Esteban Murillo', year: 1655, movement: 'Baroque', aspectRatio: 0.82, toneHex: '#6E5E4F', glowHex: '#FFE8C2' },
+  { title: 'Flower Still Life', artist: 'Ambrosius Bosschaert', year: 1614, movement: 'Dutch Golden Age', aspectRatio: 1.32, toneHex: '#686A5C', glowHex: '#FFF0D4' },
+  { title: 'Young Girl Reading', artist: 'Jean-Honoré Fragonard', year: 1769, movement: 'French Rococo', aspectRatio: 0.80, toneHex: '#9E8562', glowHex: '#FFE9C2' },
+  { title: 'The Love Letter', artist: 'Jean-Honoré Fragonard', year: 1770, movement: 'French Rococo', aspectRatio: 0.81, toneHex: '#8E7358', glowHex: '#FFE4BA' },
+  { title: 'The Afternoon Meal', artist: 'Luis Meléndez', year: 1772, movement: '18th-Century Still Life', aspectRatio: 1.44, toneHex: '#6E6352', glowHex: '#FFF1D4' },
+  { title: 'Lady Maria Conyngham', artist: 'Sir Thomas Lawrence', year: 1824, movement: 'Regency Portraiture', aspectRatio: 0.81, toneHex: '#7A6C62', glowHex: '#FFEAD0' },
+  { title: 'Magnolias on Gold Velvet Cloth', artist: 'Martin Johnson Heade', year: 1888, movement: '19th-Century Still Life', aspectRatio: 1.62, toneHex: '#6D6448', glowHex: '#FFF2D6' },
+  { title: 'The Garden of Love', artist: 'Peter Paul Rubens', year: 1633, movement: 'Flemish Baroque', aspectRatio: 1.42, toneHex: '#7D6A54', glowHex: '#FFE6BE' },
 ];
 
 export const WORKS_PER_WALL = 3;
 export const WALLS_PER_ROOM = 4;
-export const ROOM_STRIDE = WALLS_PER_ROOM + 1; // 4 artwork walls + 1 doorway threshold bay
+export const ROOM_STRIDE = WALLS_PER_ROOM + 1; // 4 artwork walls + 1 doorway threshold
 export const WORKS_PER_ROOM = WORKS_PER_WALL * WALLS_PER_ROOM; // 12 works per gallery
 export const TOTAL_ROOMS = 3;
 export const TOTAL_ARTWORKS = WORKS_PER_ROOM * TOTAL_ROOMS; // 36 works
 export const MAX_GLOBAL_WALL = (TOTAL_ROOMS - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
 
 export const ROOMS: RoomMeta[] = [
-  { index: 0, title: 'Gallery 01 · French Rococo & Light', era: '1720–1785' },
-  { index: 1, title: 'Gallery 02 · Early Impressionism & Plein Air', era: '1865–1878' },
-  { index: 2, title: 'Gallery 03 · Atmospheric Light & Modern Life', era: '1879–1905' },
+  { index: 0, title: 'Gallery 01 · Dutch Golden Age & Baroque', era: '1610–1695' },
+  { index: 1, title: 'Gallery 02 · French Rococo & Still Life', era: '1715–1785' },
+  { index: 2, title: 'Gallery 03 · Classical Portraiture & Light', era: '1765–1890' },
 ];
 
 export const ALL_ARTWORKS: ArtworkItem[] = Array.from({ length: TOTAL_ARTWORKS }, (_, i) => {
