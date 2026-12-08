@@ -12,7 +12,11 @@ function hash2(x: number, y: number): number {
   return n - Math.floor(n);
 }
 
-function buildNormalFromHeight(heightCanvas: HTMLCanvasElement, strength = 1.15): HTMLCanvasElement {
+function buildNormalFromHeight(
+  heightCanvas: HTMLCanvasElement,
+  strength = 1.4,
+  wrapX = true
+): HTMLCanvasElement {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
   const src = heightCanvas.getContext('2d')!.getImageData(0, 0, w, h).data;
@@ -25,7 +29,7 @@ function buildNormalFromHeight(heightCanvas: HTMLCanvasElement, strength = 1.15)
   const dst = out.data;
 
   const sample = (x: number, y: number) => {
-    const cx = (x + w) % w;
+    const cx = wrapX ? (x + w) % w : Math.max(0, Math.min(w - 1, x));
     const cy = Math.max(0, Math.min(h - 1, y));
     return src[(cy * w + cx) * 4] / 255;
   };
@@ -58,7 +62,88 @@ function buildNormalFromHeight(heightCanvas: HTMLCanvasElement, strength = 1.15)
   return outCanvas;
 }
 
-/** Delicate Rococo C-scroll & acanthus corner ornament */
+/** Classical guilloche interlaced ribbon motif (inspired by image_758d19.jpg) */
+function drawGuillocheBand(
+  aCtx: CanvasRenderingContext2D,
+  hCtx: CanvasRenderingContext2D,
+  width: number,
+  cy: number
+) {
+  const step = 48;
+  for (let x = 0; x < width; x += step) {
+    // Interlaced S-wave strands
+    for (const phase of [0, Math.PI * 0.5]) {
+      aCtx.strokeStyle = phase === 0 ? 'rgba(132, 108, 74, 0.34)' : 'rgba(255, 250, 238, 0.52)';
+      aCtx.lineWidth = 2.2;
+      aCtx.beginPath();
+      for (let dx = 0; dx <= step; dx += 4) {
+        const py = cy + Math.sin(((x + dx) / step) * Math.PI * 2 + phase) * 9;
+        if (dx === 0) aCtx.moveTo(x + dx, py);
+        else aCtx.lineTo(x + dx, py);
+      }
+      aCtx.stroke();
+
+      hCtx.strokeStyle = phase === 0 ? '#B6B6B6' : '#CECECE';
+      hCtx.lineWidth = 2.8;
+      hCtx.beginPath();
+      for (let dx = 0; dx <= step; dx += 4) {
+        const py = cy + Math.sin(((x + dx) / step) * Math.PI * 2 + phase) * 9;
+        if (dx === 0) hCtx.moveTo(x + dx, py);
+        else hCtx.lineTo(x + dx, py);
+      }
+      hCtx.stroke();
+    }
+
+    // Central rosette button inside each guilloche eye
+    aCtx.fillStyle = 'rgba(255, 250, 238, 0.48)';
+    aCtx.beginPath();
+    aCtx.arc(x + step * 0.5, cy, 3.2, 0, Math.PI * 2);
+    aCtx.fill();
+
+    hCtx.fillStyle = '#D8D8D8';
+    hCtx.beginPath();
+    hCtx.arc(x + step * 0.5, cy, 3.2, 0, Math.PI * 2);
+    hCtx.fill();
+  }
+}
+
+/** Egg-and-dart molding course (inspired by image_75949e.jpg) */
+function drawEggAndDartBand(
+  aCtx: CanvasRenderingContext2D,
+  hCtx: CanvasRenderingContext2D,
+  width: number,
+  cy: number
+) {
+  const step = 24;
+  for (let x = 0; x < width; x += step) {
+    const cx = x + step * 0.5;
+    // Carved oval egg
+    aCtx.strokeStyle = 'rgba(126, 102, 68, 0.30)';
+    aCtx.lineWidth = 1.4;
+    aCtx.beginPath();
+    aCtx.ellipse(cx, cy, 6, 8, 0, 0, Math.PI * 2);
+    aCtx.stroke();
+
+    aCtx.fillStyle = 'rgba(255, 251, 242, 0.42)';
+    aCtx.beginPath();
+    aCtx.ellipse(cx, cy, 4.5, 6.5, 0, 0, Math.PI * 2);
+    aCtx.fill();
+
+    hCtx.fillStyle = '#CFCFCF';
+    hCtx.beginPath();
+    hCtx.ellipse(cx, cy, 5, 7, 0, 0, Math.PI * 2);
+    hCtx.fill();
+
+    // Vertical dart between eggs
+    aCtx.strokeStyle = 'rgba(116, 92, 60, 0.34)';
+    aCtx.beginPath();
+    aCtx.moveTo(x, cy - 8);
+    aCtx.lineTo(x, cy + 8);
+    aCtx.stroke();
+  }
+}
+
+/** Delicate Rococo C-scroll & acanthus corner ornament (inspired by image_75903c.jpg & image_1b0ec1.jpg) */
 function drawRococoCornerScroll(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -73,27 +158,54 @@ function drawRococoCornerScroll(
   ctx.strokeStyle = strokeStyle;
   ctx.lineCap = 'round';
 
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.bezierCurveTo(18, -2, 28, 10, 18, 22);
-  ctx.bezierCurveTo(11, 30, 2, 22, 9, 15);
+  ctx.bezierCurveTo(22, -2, 34, 12, 22, 26);
+  ctx.bezierCurveTo(14, 35, 3, 26, 12, 17);
   ctx.stroke();
 
-  ctx.lineWidth = 1.15;
+  ctx.lineWidth = 1.35;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.bezierCurveTo(-2, 18, 10, 28, 22, 18);
+  ctx.bezierCurveTo(-2, 22, 12, 34, 26, 22);
   ctx.stroke();
 
   ctx.restore();
 }
 
+/** Carved Classical Wreath Medallion for lower dado wainscoting (inspired by image_758d19.jpg & image_75949e.jpg) */
+function drawWreathMedallion(
+  aCtx: CanvasRenderingContext2D,
+  hCtx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number
+) {
+  aCtx.strokeStyle = 'rgba(130, 106, 72, 0.28)';
+  aCtx.lineWidth = 2.2;
+  aCtx.beginPath();
+  aCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+  aCtx.stroke();
+
+  aCtx.strokeStyle = 'rgba(255, 250, 240, 0.48)';
+  aCtx.lineWidth = 1.4;
+  aCtx.beginPath();
+  aCtx.arc(cx, cy, radius - 2.5, 0, Math.PI * 2);
+  aCtx.stroke();
+
+  hCtx.strokeStyle = '#BEBEBE';
+  hCtx.lineWidth = 3.2;
+  hCtx.beginPath();
+  hCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+  hCtx.stroke();
+}
+
 /**
- * Generates serene cream-parchment lime plaster with subtle movement-specific relief:
- * - Room 0 (Dutch Golden Age & Baroque): Coffered classical frieze + deep walnut dado
- * - Room 1 (French Rococo): Luminous ivory Salon boiserie + Rococo C-scroll corner flourishes
- * - Room 2 (Classical Portraiture & Architecture): Crisp dentil frieze & architectural paneling
+ * Generates luminous sunlit ivory-ochre stucco & classical carved relief maps:
+ * - Room 0 (Dutch Golden Age & Baroque): Guilloche ribbon frieze + carved wreath wainscoting
+ * - Room 1 (French Rococo): Luminous ivory Salon boiserie + gilded C-scroll corner flourishes
+ * - Room 2 (Classical Portraiture & Architecture): Egg-and-dart frieze + honed travertine courses
  */
 export function createGalleryWallMaps(roomIndex: number): ArchitecturalPBRSet {
   const width = 1024;
@@ -114,14 +226,14 @@ export function createGalleryWallMaps(roomIndex: number): ArchitecturalPBRSet {
   roughCanvas.height = height;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  // 1. Warm Cream-Parchment Lime Plaster Base
-  const topTone = roomIndex === 1 ? '#F4ECE0' : roomIndex === 2 ? '#EFE6D6' : '#EDE0CA';
-  const midTone = roomIndex === 1 ? '#ECE1D0' : roomIndex === 2 ? '#E6DAC4' : '#E3D3B8';
-  const lowTone = roomIndex === 1 ? '#DFD1BC' : roomIndex === 2 ? '#D9C9AE' : '#D4C0A0';
+  // 1. Sunlit Warm Cream-Ivory & Golden-Ochre Plaster Base
+  const topTone = roomIndex === 1 ? '#FBF5EA' : roomIndex === 2 ? '#F8F0E2' : '#F6ECDA';
+  const midTone = roomIndex === 1 ? '#F3E8D4' : roomIndex === 2 ? '#EFE2CB' : '#ECDEC4';
+  const lowTone = roomIndex === 1 ? '#E6D6BC' : roomIndex === 2 ? '#E2D0B2' : '#DFCAA8';
 
   const baseGrad = aCtx.createLinearGradient(0, 0, 0, height);
   baseGrad.addColorStop(0, topTone);
-  baseGrad.addColorStop(0.58, midTone);
+  baseGrad.addColorStop(0.56, midTone);
   baseGrad.addColorStop(1, lowTone);
   aCtx.fillStyle = baseGrad;
   aCtx.fillRect(0, 0, width, height);
@@ -129,89 +241,62 @@ export function createGalleryWallMaps(roomIndex: number): ArchitecturalPBRSet {
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, width, height);
 
-  rCtx.fillStyle = '#E2E2E2';
+  rCtx.fillStyle = '#E4E4E4';
   rCtx.fillRect(0, 0, width, height);
 
-  // 2. Whisper-quiet hand-troweled plaster patina
-  for (let i = 0; i < 42; i++) {
+  // 2. Soft hand-troweled lime plaster & fresco warmth
+  for (let i = 0; i < 52; i++) {
     const x = hash2(i, 1.7 + roomIndex) * width;
     const y = hash2(i, 4.3 + roomIndex) * height;
-    const rad = 95 + hash2(i, 8.1) * 140;
+    const rad = 85 + hash2(i, 8.1) * 140;
     const g = aCtx.createRadialGradient(x, y, 8, x, y, rad);
     g.addColorStop(
       0,
-      i % 2 === 0 ? 'rgba(255, 251, 242, 0.14)' : 'rgba(164, 140, 108, 0.08)'
+      i % 2 === 0 ? 'rgba(255, 253, 246, 0.24)' : 'rgba(196, 168, 126, 0.12)'
     );
-    g.addColorStop(1, 'rgba(235, 222, 200, 0)');
+    g.addColorStop(1, 'rgba(242, 230, 208, 0)');
     aCtx.fillStyle = g;
     aCtx.fillRect(0, 0, width, height);
   }
 
-  // 3. Upper Architectural Frieze Band (y: 38..98)
-  const friezeTop = 38;
-  const friezeBottom = 98;
-  aCtx.fillStyle = roomIndex === 0 ? 'rgba(84, 64, 44, 0.10)' : 'rgba(154, 134, 104, 0.10)';
+  // 3. Upper Carved Stucco Frieze Band (y: 34..102)
+  const friezeTop = 34;
+  const friezeBottom = 102;
+  aCtx.fillStyle = 'rgba(198, 172, 134, 0.18)';
   aCtx.fillRect(0, friezeTop, width, friezeBottom - friezeTop);
 
-  for (const ry of [friezeTop, friezeTop + 8, friezeBottom - 8, friezeBottom]) {
-    aCtx.strokeStyle = 'rgba(88, 68, 46, 0.24)';
-    aCtx.lineWidth = 1.4;
+  for (const ry of [friezeTop, friezeTop + 9, friezeBottom - 9, friezeBottom]) {
+    aCtx.strokeStyle = 'rgba(128, 104, 72, 0.30)';
+    aCtx.lineWidth = 1.5;
     aCtx.beginPath();
     aCtx.moveTo(0, ry);
     aCtx.lineTo(width, ry);
     aCtx.stroke();
 
-    hCtx.strokeStyle = '#A4A4A4';
-    hCtx.lineWidth = 2;
+    hCtx.strokeStyle = '#AEAEAE';
+    hCtx.lineWidth = 2.4;
     hCtx.beginPath();
     hCtx.moveTo(0, ry);
     hCtx.lineTo(width, ry);
     hCtx.stroke();
   }
 
+  const friezeMidY = (friezeTop + friezeBottom) * 0.5;
   if (roomIndex === 0) {
-    // Baroque / Dutch Golden Age: Coffered architectural frieze cassettes & rosettes
-    const step = 64;
-    for (let x = 0; x < width; x += step) {
-      aCtx.strokeStyle = 'rgba(82, 62, 42, 0.22)';
-      aCtx.lineWidth = 1.3;
-      aCtx.strokeRect(x + 8, friezeTop + 13, step - 16, friezeBottom - friezeTop - 26);
-
-      hCtx.strokeStyle = '#A8A8A8';
-      hCtx.lineWidth = 2;
-      hCtx.strokeRect(x + 8, friezeTop + 13, step - 16, friezeBottom - friezeTop - 26);
-
-      aCtx.fillStyle = 'rgba(255, 248, 234, 0.28)';
-      aCtx.beginPath();
-      aCtx.arc(x + step * 0.5, (friezeTop + friezeBottom) * 0.5, 5, 0, Math.PI * 2);
-      aCtx.fill();
-    }
+    drawGuillocheBand(aCtx, hCtx, width, friezeMidY);
   } else if (roomIndex === 1) {
-    // French Rococo: Flowing acanthus & C-scroll frieze rhythm
     const step = 96;
     for (let x = step * 0.5; x < width; x += step) {
-      const cy = (friezeTop + friezeBottom) * 0.5;
-      drawRococoCornerScroll(aCtx, x - 18, cy - 10, 1, 1, 'rgba(138, 114, 78, 0.24)');
-      drawRococoCornerScroll(aCtx, x + 18, cy - 10, -1, 1, 'rgba(138, 114, 78, 0.24)');
-      drawRococoCornerScroll(hCtx, x - 18, cy - 10, 1, 1, '#A8A8A8');
-      drawRococoCornerScroll(hCtx, x + 18, cy - 10, -1, 1, '#A8A8A8');
+      drawRococoCornerScroll(aCtx, x - 20, friezeMidY - 12, 1, 1, 'rgba(154, 124, 78, 0.34)');
+      drawRococoCornerScroll(aCtx, x + 20, friezeMidY - 12, -1, 1, 'rgba(154, 124, 78, 0.34)');
+      drawRococoCornerScroll(hCtx, x - 20, friezeMidY - 12, 1, 1, '#B8B8B8');
+      drawRococoCornerScroll(hCtx, x + 20, friezeMidY - 12, -1, 1, '#B8B8B8');
     }
   } else {
-    // Classical Architecture: Crisp dentil frieze rhythm
-    const step = 28;
-    for (let x = 4; x < width; x += step) {
-      aCtx.fillStyle = 'rgba(255, 250, 240, 0.32)';
-      aCtx.fillRect(x, friezeTop + 14, 14, 28);
-      aCtx.strokeStyle = 'rgba(98, 82, 60, 0.20)';
-      aCtx.lineWidth = 1;
-      aCtx.strokeRect(x, friezeTop + 14, 14, 28);
-
-      hCtx.fillStyle = '#AEAEAE';
-      hCtx.fillRect(x, friezeTop + 14, 14, 28);
-    }
+    drawEggAndDartBand(aCtx, hCtx, width, friezeMidY);
   }
 
-  // 4. Main Exhibition Wall Boiserie / Architectural Panel Framing
+  // 4. Main Exhibition Wall Boiserie & Carved Stucco Moldings
   const panelCols = 2;
   const panelW = width / panelCols;
   const panelTop = 136;
@@ -224,37 +309,35 @@ export function createGalleryWallMaps(roomIndex: number): ArchitecturalPBRSet {
     const w0 = panelW - 52;
     const h0 = panelBottom - panelTop;
 
-    aCtx.strokeStyle = roomIndex === 0 ? 'rgba(84, 64, 44, 0.18)' : 'rgba(134, 114, 86, 0.16)';
-    aCtx.lineWidth = 1.4;
+    aCtx.strokeStyle = 'rgba(134, 110, 78, 0.24)';
+    aCtx.lineWidth = 1.6;
     aCtx.strokeRect(x0, y0, w0, h0);
 
-    aCtx.strokeStyle = 'rgba(255, 251, 242, 0.36)';
-    aCtx.lineWidth = 1.1;
+    aCtx.strokeStyle = 'rgba(255, 253, 246, 0.55)';
+    aCtx.lineWidth = 1.3;
     aCtx.strokeRect(x0 + 4, y0 + 4, w0 - 8, h0 - 8);
 
-    hCtx.strokeStyle = '#9A9A9A';
-    hCtx.lineWidth = 1.8;
+    hCtx.strokeStyle = '#A6A6A6';
+    hCtx.lineWidth = 2.2;
     hCtx.strokeRect(x0, y0, w0, h0);
 
     if (roomIndex === 1) {
-      drawRococoCornerScroll(aCtx, x0 + 8, y0 + 8, 1, 1, 'rgba(142, 118, 82, 0.22)');
-      drawRococoCornerScroll(aCtx, x0 + w0 - 8, y0 + 8, -1, 1, 'rgba(142, 118, 82, 0.22)');
-      drawRococoCornerScroll(aCtx, x0 + 8, y0 + h0 - 8, 1, -1, 'rgba(142, 118, 82, 0.22)');
-      drawRococoCornerScroll(aCtx, x0 + w0 - 8, y0 + h0 - 8, -1, -1, 'rgba(142, 118, 82, 0.22)');
+      drawRococoCornerScroll(aCtx, x0 + 10, y0 + 10, 1, 1, 'rgba(156, 126, 78, 0.32)');
+      drawRococoCornerScroll(aCtx, x0 + w0 - 10, y0 + 10, -1, 1, 'rgba(156, 126, 78, 0.32)');
+      drawRococoCornerScroll(aCtx, x0 + 10, y0 + h0 - 10, 1, -1, 'rgba(156, 126, 78, 0.32)');
+      drawRococoCornerScroll(aCtx, x0 + w0 - 10, y0 + h0 - 10, -1, -1, 'rgba(156, 126, 78, 0.32)');
     }
   }
 
-  // 5. Lower Wainscoting Dado Rail & Molded Panels
-  const dadoTop = height - 116;
+  // 5. Lower Carved Wainscoting Dado Rail & Wreath Medallion Panels
+  const dadoTop = height - 118;
   const dadoBottom = height - 18;
 
-  if (roomIndex === 0) {
-    aCtx.fillStyle = 'rgba(66, 48, 32, 0.22)';
-    aCtx.fillRect(0, dadoTop, width, dadoBottom - dadoTop);
-  }
+  aCtx.fillStyle = 'rgba(188, 162, 124, 0.16)';
+  aCtx.fillRect(0, dadoTop, width, dadoBottom - dadoTop);
 
-  aCtx.strokeStyle = 'rgba(78, 58, 38, 0.28)';
-  aCtx.lineWidth = 2;
+  aCtx.strokeStyle = 'rgba(122, 98, 66, 0.32)';
+  aCtx.lineWidth = 2.2;
   aCtx.beginPath();
   aCtx.moveTo(0, dadoTop);
   aCtx.lineTo(width, dadoTop);
@@ -262,32 +345,40 @@ export function createGalleryWallMaps(roomIndex: number): ArchitecturalPBRSet {
 
   const dadoStep = 128;
   for (let x = 0; x < width; x += dadoStep) {
-    aCtx.strokeStyle = 'rgba(84, 64, 44, 0.24)';
-    aCtx.lineWidth = 1.4;
+    aCtx.strokeStyle = 'rgba(128, 104, 72, 0.28)';
+    aCtx.lineWidth = 1.5;
     aCtx.strokeRect(x + 14, dadoTop + 10, dadoStep - 28, dadoBottom - dadoTop - 20);
 
-    aCtx.strokeStyle = 'rgba(255, 250, 240, 0.30)';
-    aCtx.lineWidth = 1;
+    aCtx.strokeStyle = 'rgba(255, 252, 244, 0.50)';
+    aCtx.lineWidth = 1.2;
     aCtx.strokeRect(x + 18, dadoTop + 14, dadoStep - 36, dadoBottom - dadoTop - 28);
 
-    hCtx.strokeStyle = '#9E9E9E';
-    hCtx.lineWidth = 2;
+    hCtx.strokeStyle = '#A8A8A8';
+    hCtx.lineWidth = 2.4;
     hCtx.strokeRect(x + 14, dadoTop + 10, dadoStep - 28, dadoBottom - dadoTop - 20);
+
+    drawWreathMedallion(
+      aCtx,
+      hCtx,
+      x + dadoStep * 0.5,
+      (dadoTop + dadoBottom) * 0.5,
+      20
+    );
   }
 
-  // 6. Fine archival cotton-plaster micro-grain
+  // 6. Fine mineral plaster micro-grain
   const imgData = aCtx.getImageData(0, 0, width, height);
   const d = imgData.data;
   for (let i = 0; i < d.length; i += 4) {
     const n = (Math.sin(i * 12.9898) * 43758.5453) % 1;
-    const delta = (n - 0.5) * 6;
+    const delta = (n - 0.5) * 7;
     d[i] = Math.min(255, Math.max(0, d[i] + delta));
     d[i + 1] = Math.min(255, Math.max(0, d[i + 1] + delta));
     d[i + 2] = Math.min(255, Math.max(0, d[i + 2] + delta));
   }
   aCtx.putImageData(imgData, 0, 0);
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.15);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.5, true);
 
   const albedoMap = new THREE.CanvasTexture(albedoCanvas);
   albedoMap.wrapS = THREE.RepeatWrapping;
@@ -319,7 +410,7 @@ export function createGalleryWallMaps(roomIndex: number): ArchitecturalPBRSet {
 }
 
 /**
- * Clean, fine-grained honed architectural limestone.
+ * Luminous warm travertine & chalk-ivory limestone for classical pilasters & archways.
  */
 export function createLimestoneMaps(): ArchitecturalPBRSet {
   const size = 512;
@@ -339,7 +430,7 @@ export function createLimestoneMaps(): ArchitecturalPBRSet {
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  aCtx.fillStyle = '#E5DAC6';
+  aCtx.fillStyle = '#F2E8D5';
   aCtx.fillRect(0, 0, size, size);
 
   hCtx.fillStyle = '#808080';
@@ -348,16 +439,17 @@ export function createLimestoneMaps(): ArchitecturalPBRSet {
   rCtx.fillStyle = '#DCDCDC';
   rCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 160; i++) {
+  // Subtle horizontal travertine mineral strata (inspired by image_1b12c5.jpg)
+  for (let i = 0; i < 140; i++) {
     const x = hash2(i, 3.1) * size;
     const y = hash2(i, 7.9) * size;
-    const len = 24 + hash2(i, 5.2) * 68;
+    const len = 28 + hash2(i, 5.2) * 76;
     aCtx.strokeStyle =
-      i % 2 === 0 ? 'rgba(255, 251, 242, 0.14)' : 'rgba(138, 118, 92, 0.10)';
-    aCtx.lineWidth = 1;
+      i % 2 === 0 ? 'rgba(255, 253, 246, 0.24)' : 'rgba(176, 152, 118, 0.14)';
+    aCtx.lineWidth = 1.2;
     aCtx.beginPath();
     aCtx.moveTo(x, y);
-    aCtx.lineTo(x, y + len);
+    aCtx.lineTo(x + len, y);
     aCtx.stroke();
   }
 
@@ -372,7 +464,7 @@ export function createLimestoneMaps(): ArchitecturalPBRSet {
   }
   aCtx.putImageData(imgData, 0, 0);
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 0.8);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 0.9, true);
 
   const albedoMap = new THREE.CanvasTexture(albedoCanvas);
   albedoMap.wrapS = THREE.RepeatWrapping;
@@ -387,6 +479,150 @@ export function createLimestoneMaps(): ArchitecturalPBRSet {
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  return {
+    albedoMap,
+    normalMap,
+    roughnessMap,
+    dispose: () => {
+      albedoMap.dispose();
+      normalMap.dispose();
+      roughnessMap.dispose();
+    },
+  };
+}
+
+/**
+ * Patinated Antique-Gold Carved Museum Frame maps.
+ */
+export function createOrnateFrameMaps(): ArchitecturalPBRSet {
+  const width = 512;
+  const height = 128;
+
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = width;
+  albedoCanvas.height = height;
+  const aCtx = albedoCanvas.getContext('2d')!;
+
+  const heightCanvas = document.createElement('canvas');
+  heightCanvas.width = width;
+  heightCanvas.height = height;
+  const hCtx = heightCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = width;
+  roughCanvas.height = height;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const metalGrad = aCtx.createLinearGradient(0, 0, 0, height);
+  metalGrad.addColorStop(0.0, '#4E3B1E');
+  metalGrad.addColorStop(0.14, '#C4A262');
+  metalGrad.addColorStop(0.28, '#6B522B');
+  metalGrad.addColorStop(0.50, '#D2B372');
+  metalGrad.addColorStop(0.72, '#6A512A');
+  metalGrad.addColorStop(0.86, '#DFC384');
+  metalGrad.addColorStop(1.0, '#4A371C');
+  aCtx.fillStyle = metalGrad;
+  aCtx.fillRect(0, 0, width, height);
+
+  const hGrad = hCtx.createLinearGradient(0, 0, 0, height);
+  hGrad.addColorStop(0.0, '#303030');
+  hGrad.addColorStop(0.14, '#D0D0D0');
+  hGrad.addColorStop(0.28, '#555555');
+  hGrad.addColorStop(0.50, '#C0C0C0');
+  hGrad.addColorStop(0.72, '#505050');
+  hGrad.addColorStop(0.86, '#E2E2E2');
+  hGrad.addColorStop(1.0, '#282828');
+  hCtx.fillStyle = hGrad;
+  hCtx.fillRect(0, 0, width, height);
+
+  rCtx.fillStyle = '#626262';
+  rCtx.fillRect(0, 0, width, height);
+
+  const repeatUnit = 64;
+  for (let x = 0; x < width; x += repeatUnit) {
+    const cx = x + repeatUnit * 0.5;
+    const cy = height * 0.5;
+
+    aCtx.strokeStyle = 'rgba(46, 33, 15, 0.72)';
+    aCtx.lineWidth = 4.5;
+    aCtx.lineCap = 'round';
+    aCtx.beginPath();
+    aCtx.moveTo(x + 4, cy + 16);
+    aCtx.bezierCurveTo(x + 18, cy - 22, x + 46, cy + 22, x + 60, cy - 16);
+    aCtx.stroke();
+
+    aCtx.strokeStyle = '#E5CA8C';
+    aCtx.lineWidth = 2.6;
+    aCtx.beginPath();
+    aCtx.moveTo(x + 4, cy + 14);
+    aCtx.bezierCurveTo(x + 18, cy - 24, x + 46, cy + 20, x + 60, cy - 18);
+    aCtx.stroke();
+
+    hCtx.strokeStyle = '#F2F2F2';
+    hCtx.lineWidth = 4.2;
+    hCtx.lineCap = 'round';
+    hCtx.beginPath();
+    hCtx.moveTo(x + 4, cy + 14);
+    hCtx.bezierCurveTo(x + 18, cy - 24, x + 46, cy + 20, x + 60, cy - 18);
+    hCtx.stroke();
+
+    for (const dir of [-1, 1]) {
+      aCtx.strokeStyle = '#D6B774';
+      aCtx.lineWidth = 2;
+      aCtx.beginPath();
+      aCtx.arc(cx + dir * 13, cy + dir * 4, 8, 0, Math.PI * 1.45);
+      aCtx.stroke();
+
+      hCtx.strokeStyle = '#E4E4E4';
+      hCtx.lineWidth = 3;
+      hCtx.beginPath();
+      hCtx.arc(cx + dir * 13, cy + dir * 4, 8, 0, Math.PI * 1.45);
+      hCtx.stroke();
+    }
+  }
+
+  for (let bx = 6; bx < width; bx += 12) {
+    aCtx.fillStyle = '#EAD092';
+    aCtx.beginPath();
+    aCtx.arc(bx, 108, 3.2, 0, Math.PI * 2);
+    aCtx.fill();
+
+    hCtx.fillStyle = '#FFFFFF';
+    hCtx.beginPath();
+    hCtx.arc(bx, 108, 3.2, 0, Math.PI * 2);
+    hCtx.fill();
+  }
+
+  const imgData = aCtx.getImageData(0, 0, width, height);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (Math.sin(i * 15.73) * 43758.5453) % 1;
+    const delta = (n - 0.5) * 14;
+    d[i] = Math.min(255, Math.max(0, d[i] + delta));
+    d[i + 1] = Math.min(255, Math.max(0, d[i + 1] + delta));
+    d[i + 2] = Math.min(255, Math.max(0, d[i + 2] + delta));
+  }
+  aCtx.putImageData(imgData, 0, 0);
+
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 2.6, true);
+
+  const albedoMap = new THREE.CanvasTexture(albedoCanvas);
+  albedoMap.wrapS = THREE.RepeatWrapping;
+  albedoMap.wrapT = THREE.ClampToEdgeWrapping;
+  albedoMap.repeat.set(3, 1);
+  albedoMap.colorSpace = THREE.SRGBColorSpace;
+  albedoMap.anisotropy = 4;
+
+  const normalMap = new THREE.CanvasTexture(normalCanvas);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.ClampToEdgeWrapping;
+  normalMap.repeat.set(3, 1);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.ClampToEdgeWrapping;
+  roughnessMap.repeat.set(3, 1);
 
   return {
     albedoMap,

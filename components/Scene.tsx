@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber';
 import { ContactShadows } from '@react-three/drei';
 import { Leva, useControls } from 'leva';
+import { CustomCursor } from './CustomCursor';
 import {
   ALL_ARTWORKS,
   createInitialMotionController,
@@ -86,7 +87,7 @@ export const Scene: React.FC = () => {
     'Gallery Motion & Curve',
     {
       wallRadius: { value: 15, min: 11, max: 24, step: 0.5 },
-      wallBayArc: { value: 0.54, min: 0.44, max: 0.66, step: 0.01 },
+      wallBayArc: { value: 0.55, min: 0.44, max: 0.66, step: 0.01 },
       smoothTime: { value: 0.34, min: 0.22, max: 0.6, step: 0.01 },
       maxWallsPerSec: { value: 2.0, min: 1.0, max: 2.4, step: 0.05 },
     }
@@ -392,14 +393,14 @@ export const Scene: React.FC = () => {
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
       style={{
-        position: 'fixed',
-        inset: 0,
-        width: '100dvw',
-        height: '100dvh',
-        overflow: 'hidden',
-        background: '#382C21',
-        cursor: 'grab',
-      }}
+     position: 'fixed',
+     inset: 0,
+     width: '100dvw',
+     height: '100dvh',
+     overflow: 'hidden',
+     background: '#2D241C',
+     cursor: 'none',
+   }}
     >
       <Leva
         hidden={!showDebug}
@@ -418,13 +419,15 @@ export const Scene: React.FC = () => {
         }}
       />
 
-      <Canvas
-        dpr={[0.85, 1.25]}
-        camera={{ position: [0, 1.52, 5.15], fov: 40, near: 0.1, far: 60 }}
-      >
-        <color attach="background" args={['#382C21']} />
-        <hemisphereLight args={['#FFF7E6', '#5A4634', 1.4]} />
-        <directionalLight position={[0, 4.5, 4.2]} intensity={0.85} color="#FFF2DC" />
+  <CustomCursor isHoveringArtwork={Boolean(hoveredWork)} isMoving={isMoving} />
+
+   <Canvas
+     dpr={[0.85, 1.25]}
+     camera={{ position: [0, 1.5, 6.4], fov: 41, near: 0.1, far: 60 }}
+   >
+        <color attach="background" args={['#3A2E23']} />
+        <hemisphereLight args={['#FFFDF8', '#9C876A', 1.75]} />
+        <directionalLight position={[0, 4.5, 4.5]} intensity={1.15} color="#FFF8EA" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
