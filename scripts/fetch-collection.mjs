@@ -12,7 +12,7 @@ const OUTPUT_TS_PATH = path.join(ROOT_DIR, 'data', 'generatedCollection.ts');
 
 const USER_AGENT = 'ArtRealmPortfolioExhibit/1.0 (Educational Virtual Museum)';
 
-/** Strict content guard: excludes any painting depicting nudity or undraped mythological scenes */
+/** Strict content guard: excludes any painting depicting nudity or bathers */
 const BLOCKED_TERMS = [
   'nude',
   'naked',
@@ -23,33 +23,16 @@ const BLOCKED_TERMS = [
   'bathing',
   'venus',
   'aphrodite',
-  'diana and',
-  'diana resting',
-  'diana at',
+  'diana',
   'bathsheba',
   'susanna',
-  'andromeda',
-  'leda',
-  'danae',
-  'danaë',
-  'europa',
   'nymph',
   'nymphs',
-  'satyr',
-  'bacchanal',
-  'bacchus',
-  'three graces',
-  'judgment of paris',
-  'judgement of paris',
-  'adam and eve',
   'odalisque',
-  'toilet of',
-  'toilette of',
+  'toilette',
   'reclining woman',
   'female figure',
   'male academy',
-  'academy figure',
-  'study of a back',
   'torso',
 ];
 
@@ -65,40 +48,17 @@ function stripHtml(raw) {
     .trim();
 }
 
-/** Cleans Wikidata QS:P1476 multilingual blobs and filename artifacts into a clean title */
 function cleanMuseumTitle(raw, fallbackTitle = 'Untitled') {
-  let str = stripHtml(raw);
-
-  // Extract English title if Wikidata QuickStatements multilingual blob is present
-  if (str.includes('QS:P1476') || str.includes('label QS:')) {
-    const enMatch = str.match(/\ben:\s*"([^"]+)"/i);
-    if (enMatch && enMatch[1]) {
-      str = enMatch[1].trim();
-    } else {
-      str = str.split(/title QS:|label QS:/i)[0].trim();
-    }
-  }
-
-  str = str
-    .replace(/^File:/i, '')
-    .replace(/\.(jpg|jpeg|png|tif|tiff)$/i, '')
-    .replace(/\s*-\s*Google Art Project$/i, '')
-    .replace(/\s*-\s*WGA\d+$/i, '')
+  const str = stripHtml(raw)
     .replace(/^["']+|["']+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-
   if (!str || str.length < 2) return fallbackTitle;
   return str.length > 72 ? `${str.slice(0, 70).trim()}…` : str;
 }
 
 function cleanArtistName(raw, fallbackArtist = 'Unknown Artist') {
-  let str = stripHtml(raw);
-  if (str.includes('QS:') || str.includes('creator:')) {
-    const enMatch = str.match(/\ben:\s*"([^"]+)"/i);
-    str = enMatch ? enMatch[1] : str.split(/QS:/)[0];
-  }
-  str = str
+  const str = stripHtml(raw)
     .replace(/\s*\([^)]*\)/g, '')
     .split(';')[0]
     .split('\n')[0]
@@ -107,9 +67,43 @@ function cleanArtistName(raw, fallbackArtist = 'Unknown Artist') {
 }
 
 function parseYear(rawYear, fallbackYear) {
-  if (typeof rawYear === 'number' && rawYear > 1450 && rawYear < 1940) return rawYear;
-  const match = String(rawYear || '').match(/\b(1[56789]\d{2})\b/);
+  if (typeof rawYear === 'number' && rawYear > 1800 && rawYear < 1940) return rawYear;
+  const match = String(rawYear || '').match(/\b(18\d{2}|19[0-3]\d)\b/);
   return match ? Number(match[1]) : fallbackYear;
+}
+
+function derivePaletteFamily(hslColor, fallbackIndex) {
+  if (hslColor && typeof hslColor.h === 'number') {
+    const h = hslColor.h;
+    if (h >= 175 && h <= 255) return 'Cerulean & Mist';
+    if (h >= 75 && h < 175) return 'Emerald & Garden';
+    if (h >= 25 && h < 75) return 'Sunlit Ochre';
+    return 'Coral & Rose';
+  }
+  const families = ['Cerulean & Mist', 'Sunlit Ochre', 'Emerald & Garden', 'Coral & Rose'];
+  return families[fallbackIndex % families.length];
+}
+
+function inferSubject(title, fallbackSubject) {
+  const t = title.toLowerCase();
+  if (/\b(water|river|seine|sea|beach|harbor|harbour|cliff|bridge|boat|regatta|lily|lilies|wave|fog|snow)\b/.test(t)) {
+    return 'Water & Atmosphere';
+  }
+  if (/\b(garden|field|poppy|meadow|haystack|grainstack|orchard|tree|trees|olive|apple|flower|rose)\b/.test(t)) {
+    return 'Gardens & Fields';
+  }
+  if (/\b(paris|boulevard|street|station|saint-lazare|ballet|dancer|theatre|theater|cafe|café|race|circus|jatte)\b/.test(t)) {
+    return 'Modern Paris & Stage';
+  }
+  return fallbackSubject;
+}
+
+function inferYDepth(title, fallbackDepth) {
+  const t = title.toLowerCase();
+  if (/\b(fog|mist|snow|water lilies|haystack|grainstack|still life|apples)\b/.test(t)) return 1;
+  if (/\b(boulevard|grand jatte|dance|dancing|moulin|luncheon|crowd|street|station)\b/.test(t)) return 5;
+  if (/\b(ballet|dancers|terrace|boating|garden|regatta)\b/.test(t)) return 4;
+  return fallbackDepth;
 }
 
 function escapeCsvCell(value) {
@@ -149,121 +143,67 @@ async function fetchJson(url) {
   return res.json();
 }
 
-/**
- * Exact canonical paintings from your curation board (with clean titles & artists)
- */
-const BOARD_ANCHORS = [
-  // Gallery 01: Dutch Golden Age & Baroque
-  { roomIndex: 0, wikiTitle: 'File:Jan Steen - The Dancing Couple - Google Art Project.jpg', title: 'The Dancing Couple', artist: 'Jan Steen', year: 1663, movement: 'Dutch Golden Age' },
-  { roomIndex: 0, wikiTitle: 'File:Bartolomé Esteban Murillo - Two Women at a Window - Google Art Project.jpg', title: 'Two Women at a Window', artist: 'Bartolomé Esteban Murillo', year: 1655, movement: 'Baroque' },
-  { roomIndex: 0, wikiTitle: 'File:Ambrosius Bosschaert - Flower Still Life - Google Art Project.jpg', title: 'Flower Still Life', artist: 'Ambrosius Bosschaert', year: 1614, movement: 'Dutch Golden Age' },
-  { roomIndex: 0, wikiTitle: 'File:1665 Girl with a Pearl Earring.jpg', title: 'Girl with a Pearl Earring', artist: 'Johannes Vermeer', year: 1665, movement: 'Dutch Golden Age' },
-  { roomIndex: 0, wikiTitle: 'File:Jan Asselijn - De bedreigde zwaan - Google Art Project.jpg', title: 'The Threatened Swan', artist: 'Jan Asselijn', year: 1650, movement: 'Dutch Golden Age' },
-  { roomIndex: 0, wikiTitle: "File:Rembrandt van Rijn - Rembrandt's Son Titus in a Monk's Habit - Google Art Project.jpg", title: "Rembrandt's Son Titus in a Monk's Habit", artist: 'Rembrandt van Rijn', year: 1660, movement: 'Dutch Golden Age' },
-  { roomIndex: 0, wikiTitle: 'File:Peter Paul Rubens - The Garden of Love - Prado.jpg', title: 'The Garden of Love', artist: 'Peter Paul Rubens', year: 1633, movement: 'Flemish Baroque' },
-  { roomIndex: 0, wikiTitle: 'File:Jan Weenix - Still Life with a Dead Swan - Google Art Project.jpg', title: 'Still Life with a Swan', artist: 'Jan Weenix', year: 1692, movement: 'Dutch Golden Age' },
-
-  // Gallery 02: French Rococo & 18th-Century Still Life
-  { roomIndex: 1, wikiTitle: 'File:Fragonard, The Reader.jpg', title: 'Young Girl Reading', artist: 'Jean-Honoré Fragonard', year: 1769, movement: 'French Rococo' },
-  { roomIndex: 1, wikiTitle: 'File:Jean-Honoré Fragonard - The Love Letter.jpg', title: 'The Love Letter', artist: 'Jean-Honoré Fragonard', year: 1770, movement: 'French Rococo' },
-  { roomIndex: 1, wikiTitle: 'File:François Boucher - The Bird Catchers - Google Art Project.jpg', title: 'The Bird Catchers', artist: 'François Boucher', year: 1748, movement: 'French Rococo' },
-  { roomIndex: 1, wikiTitle: 'File:Jean-Marc Nattier - Madame Le Fèvre de Caumartin as Hebe - Google Art Project.jpg', title: 'Madame Le Fèvre de Caumartin as Hebe', artist: 'Jean-Marc Nattier', year: 1753, movement: 'French Rococo' },
-  { roomIndex: 1, wikiTitle: 'File:Luis Meléndez - The Afternoon Meal (La Merienda) - Google Art Project.jpg', title: 'The Afternoon Meal (La Merienda)', artist: 'Luis Meléndez', year: 1772, movement: '18th-Century Still Life' },
-  { roomIndex: 1, wikiTitle: 'File:Jean-Antoine Watteau - Woman Seated in a Bower - Google Art Project.jpg', title: 'Woman Seated in a Bower', artist: 'Jean-Antoine Watteau', year: 1718, movement: 'French Rococo' },
-  { roomIndex: 1, wikiTitle: 'File:Jean-Honoré Fragonard - The Progress of Love- The Lover Crowned.jpg', title: 'The Lover Crowned', artist: 'Jean-Honoré Fragonard', year: 1771, movement: 'French Rococo' },
-
-  // Gallery 03: Classical Portraiture & Luminous Still Life
-  { roomIndex: 2, wikiTitle: 'File:Joshua Reynolds - Colonel Acland and Lord Sydney- The Archers - Google Art Project.jpg', title: 'Colonel Acland and Lord Sydney: The Archers', artist: 'Sir Joshua Reynolds', year: 1769, movement: '18th-Century Portraiture' },
-  { roomIndex: 2, wikiTitle: 'File:Sir Thomas Lawrence - Lady Maria Conyngham - Google Art Project.jpg', title: 'Lady Maria Conyngham', artist: 'Sir Thomas Lawrence', year: 1824, movement: 'Regency Portraiture' },
-  { roomIndex: 2, wikiTitle: 'File:Martin Johnson Heade - Magnolias on Gold Velvet Cloth - Google Art Project.jpg', title: 'Magnolias on Gold Velvet Cloth', artist: 'Martin Johnson Heade', year: 1888, movement: '19th-Century Still Life' },
-  { roomIndex: 2, wikiTitle: 'File:Constantin Hansen - A Group of Danish Artists in Rome - Google Art Project.jpg', title: 'A Group of Danish Artists in Rome', artist: 'Constantin Hansen', year: 1837, movement: '19th-Century Realism' },
-];
-
-/** Batch search pools per gallery to fill all 18 slots per room cleanly */
-const GALLERY_SEARCH_POOLS = [
+const GALLERY_POOLS = [
   {
     roomIndex: 0,
-    movement: 'Dutch Golden Age · Interiors & Genre',
-    fallbackYear: 1660,
+    movement: 'Early Impressionism · Plein Air & Paris',
+    fallbackYear: 1875,
+    fallbackSubject: 'Water & Atmosphere',
+    fallbackDepth: 3,
     queries: [
-      'Johannes Vermeer',
-      'Pieter de Hooch',
-      'Gerard ter Borch',
-      'Gabriel Metsu',
-      'Jan Steen',
-      'Nicolas Maes',
-      'Gerrit Dou',
-      'Frans van Mieris',
-      'Emanuel de Witte',
-      'Adriaen van Ostade',
+      'Claude Monet Argenteuil',
+      'Claude Monet Saint-Lazare',
+      'Claude Monet beach Sainte-Adresse',
+      'Gustave Caillebotte Paris',
+      'Alfred Sisley Seine',
+      'Camille Pissarro Pontoise',
+      'Eugene Boudin beach',
+      'Edouard Manet',
+      'Berthe Morisot',
+      'Claude Monet snow',
     ],
   },
   {
     roomIndex: 1,
-    movement: 'Dutch Golden Age · Still Life & Flora',
-    fallbackYear: 1655,
+    movement: 'High Impressionism · Light & Gardens',
+    fallbackYear: 1886,
+    fallbackSubject: 'Gardens & Fields',
+    fallbackDepth: 3,
     queries: [
-      'Ambrosius Bosschaert',
-      'Jan Davidsz de Heem',
-      'Rachel Ruysch',
-      'Willem Kalf',
-      'Pieter Claesz',
-      'Willem Claesz Heda',
-      'Jan van Huysum',
-      'Abraham van Beyeren',
-      'Jan Weenix',
-      'Melchior d Hondecoeter',
+      'Claude Monet Water Lilies',
+      'Claude Monet Cliff Walk Pourville',
+      'Claude Monet Stacks of Wheat',
+      'Pierre-Auguste Renoir Two Sisters',
+      'Pierre-Auguste Renoir chrysanthemum',
+      'Edgar Degas ballet dancers',
+      'Edgar Degas millinery',
+      'Mary Cassatt mother child',
+      'Camille Pissarro Eragny',
+      'Claude Monet poppy',
     ],
   },
   {
     roomIndex: 2,
-    movement: 'Baroque & Golden Age · Portraits & Landscapes',
-    fallbackYear: 1650,
+    movement: 'Post-Impressionism · Color & Brushwork',
+    fallbackYear: 1890,
+    fallbackSubject: 'Figures & Interiors',
+    fallbackDepth: 4,
     queries: [
-      'Rembrandt van Rijn',
-      'Frans Hals',
-      'Peter Paul Rubens',
-      'Anthony van Dyck',
-      'Jacob van Ruisdael',
-      'Meindert Hobbema',
-      'Aelbert Cuyp',
-      'Salomon van Ruysdael',
-      'Jan van Goyen',
-      'Bartolome Esteban Murillo',
+      'Vincent van Gogh bedroom',
+      'Vincent van Gogh self-portrait',
+      'Vincent van Gogh olive',
+      'Vincent van Gogh terrace',
+      'Georges Seurat Grande Jatte',
+      'Paul Cezanne Mont Sainte-Victoire',
+      'Paul Cezanne apples',
+      'Paul Signac',
+      'Henri de Toulouse-Lautrec',
+      'Pierre Bonnard',
     ],
   },
 ];
 
-async function fetchWikimediaAnchor(anchor) {
-  const url = `https://commons.wikimedia.org/w/api.php?action=query&redirects=1&titles=${encodeURIComponent(
-    anchor.wikiTitle
-  )}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1024&format=json`;
-
-  const data = await fetchJson(url);
-  const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
-  for (const page of pages) {
-    const info = page?.imageinfo?.[0];
-    if (!info?.thumburl && !info?.url) continue;
-    const meta = info.extmetadata || {};
-    const inst = stripHtml(meta.Institution?.value || 'Public Domain Museum Collection');
-
-    return {
-      title: anchor.title,
-      artist: anchor.artist,
-      year: anchor.year,
-      movement: anchor.movement,
-      medium: cleanMuseumTitle(meta.Medium?.value, 'Oil on canvas'),
-      museum: inst.length > 60 ? 'Public Domain Museum Collection' : inst,
-      accessionNumber: '',
-      license: 'Public Domain (CC0 / PD-Art)',
-      sourceUrl: info.descriptionurl || '',
-      remoteImageUrl: info.thumburl || info.url,
-    };
-  }
-  return null;
-}
-
-async function searchArticBatch(query, movement, fallbackYear) {
+async function searchArticBatch(pool, query, slotIndex) {
   const fields = [
     'id',
     'title',
@@ -275,6 +215,7 @@ async function searchArticBatch(query, movement, fallbackYear) {
     'category_titles',
     'image_id',
     'thumbnail',
+    'color',
     'main_reference_number',
   ].join(',');
 
@@ -296,14 +237,18 @@ async function searchArticBatch(query, movement, fallbackYear) {
     const h = Number(item.thumbnail?.height) || 0;
     if (w > 0 && h > 0) {
       const ratio = w / h;
-      if (ratio < 0.56 || ratio > 1.92) continue;
+      if (ratio < 0.58 || ratio > 1.88) continue;
     }
 
+    const title = cleanMuseumTitle(item.title, 'Untitled');
     results.push({
-      title: cleanMuseumTitle(item.title, 'Untitled'),
+      title,
       artist: cleanArtistName(item.artist_title, query),
-      year: parseYear(item.date_start || item.date_display, fallbackYear),
-      movement,
+      year: parseYear(item.date_start || item.date_display, pool.fallbackYear),
+      movement: pool.movement,
+      subject: inferSubject(title, pool.fallbackSubject),
+      paletteFamily: derivePaletteFamily(item.color, slotIndex),
+      yDepth: inferYDepth(title, pool.fallbackDepth),
       medium: cleanMuseumTitle(item.medium_display, 'Oil on canvas'),
       museum: 'The Art Institute of Chicago',
       accessionNumber: String(item.main_reference_number || ''),
@@ -315,7 +260,7 @@ async function searchArticBatch(query, movement, fallbackYear) {
   return results;
 }
 
-async function searchClevelandBatch(query, movement, fallbackYear) {
+async function searchClevelandBatch(pool, query, slotIndex) {
   const url = `https://openaccess-api.clevelandart.org/api/artworks/?q=${encodeURIComponent(
     query
   )}&cc0=1&has_image=1&type=Painting&limit=12`;
@@ -329,12 +274,16 @@ async function searchClevelandBatch(query, movement, fallbackYear) {
     if (!webImg?.url) continue;
     if (!isSafeClothedWork(item.title, item.description, item.fun_fact)) continue;
 
+    const title = cleanMuseumTitle(item.title, 'Untitled');
     const creatorDesc = item.creators?.[0]?.description || query;
     results.push({
-      title: cleanMuseumTitle(item.title, 'Untitled'),
+      title,
       artist: cleanArtistName(creatorDesc, query),
-      year: parseYear(item.creation_date_earliest || item.creation_date, fallbackYear),
-      movement,
+      year: parseYear(item.creation_date_earliest || item.creation_date, pool.fallbackYear),
+      movement: pool.movement,
+      subject: inferSubject(title, pool.fallbackSubject),
+      paletteFamily: derivePaletteFamily(null, slotIndex),
+      yDepth: inferYDepth(title, pool.fallbackDepth),
       medium: cleanMuseumTitle(item.technique, 'Oil on canvas'),
       museum: 'The Cleveland Museum of Art',
       accessionNumber: String(item.accession_number || ''),
@@ -370,10 +319,12 @@ function buildCsvContent(records) {
     'movement',
     'wall_number',
     'wall_position',
-    'board_match',
     'title',
     'artist',
     'year',
+    'subject',
+    'palette_family',
+    'y_depth',
     'medium',
     'museum',
     'accession_number',
@@ -396,10 +347,12 @@ function buildCsvContent(records) {
       r.movement,
       wallNumber,
       wallPosition,
-      r.boardMatch ? 'Yes' : 'Companion',
       r.title,
       r.artist,
       r.year,
+      r.subject,
+      r.paletteFamily,
+      r.yDepth,
       r.medium,
       r.museum,
       r.accessionNumber,
@@ -421,7 +374,6 @@ async function main() {
   fs.mkdirSync(PUBLIC_ART_DIR, { recursive: true });
   fs.mkdirSync(path.dirname(OUTPUT_TS_PATH), { recursive: true });
 
-  // Clean old JPEGs first
   for (const existing of fs.readdirSync(PUBLIC_ART_DIR)) {
     if (existing.endsWith('.jpg')) {
       fs.unlinkSync(path.join(PUBLIC_ART_DIR, existing));
@@ -431,51 +383,23 @@ async function main() {
   const roomBuckets = [[], [], []];
   const seenTitles = new Set();
 
-  // Step 1: Fetch your exact curation board anchors first
-  console.log('=== Step 1: Downloading Exact Board Anchor Paintings ===');
-  for (const anchor of BOARD_ANCHORS) {
-    try {
-      const item = await fetchWikimediaAnchor(anchor);
-      if (!item) continue;
-      const dedupeKey = `${item.title.toLowerCase().slice(0, 28)}::${item.artist.toLowerCase()}`;
-      if (seenTitles.has(dedupeKey)) continue;
-
-      const tmpPath = path.join(PUBLIC_ART_DIR, `tmp-${Date.now()}-${Math.random()}.jpg`);
-      const dims = await downloadAndVerifyImage(item.remoteImageUrl, tmpPath);
-      seenTitles.add(dedupeKey);
-
-      roomBuckets[anchor.roomIndex].push({
-        ...item,
-        roomIndex: anchor.roomIndex,
-        boardMatch: true,
-        tmpPath,
-        aspectRatio: dims.aspectRatio,
-        pixelWidth: dims.width,
-        pixelHeight: dims.height,
-      });
-      console.log(`  [Board Anchor G0${anchor.roomIndex + 1}] "${item.title}" — ${item.artist} (${item.year})`);
-    } catch {
-      console.warn(`  [Anchor fallback queued] ${anchor.title}`);
-    }
-  }
-
-  // Step 2: Fill each gallery to strictly 18 works (54 total) from Art Institute of Chicago & Cleveland
-  for (const pool of GALLERY_SEARCH_POOLS) {
-    console.log(`\n=== Step 2: Filling Gallery 0${pool.roomIndex + 1} (${pool.movement}) to 18 Works ===`);
+  for (const pool of GALLERY_POOLS) {
+    console.log(`\n=== Fetching Gallery 0${pool.roomIndex + 1}: ${pool.movement} (18 Works) ===`);
     const bucket = roomBuckets[pool.roomIndex];
 
-    for (const q of pool.queries) {
+    for (let qIdx = 0; qIdx < pool.queries.length; qIdx++) {
       if (bucket.length >= 18) break;
+      const q = pool.queries[qIdx];
 
       const candidates = [];
       try {
-        candidates.push(...(await searchArticBatch(q, pool.movement, pool.fallbackYear)));
+        candidates.push(...(await searchArticBatch(pool, q, qIdx)));
       } catch {
         // Ignore transient search error
       }
       if (bucket.length + candidates.length < 18) {
         try {
-          candidates.push(...(await searchClevelandBatch(q, pool.movement, pool.fallbackYear)));
+          candidates.push(...(await searchClevelandBatch(pool, q, qIdx)));
         } catch {
           // Ignore transient search error
         }
@@ -496,14 +420,13 @@ async function main() {
           bucket.push({
             ...cand,
             roomIndex: pool.roomIndex,
-            boardMatch: false,
             tmpPath,
             aspectRatio: dims.aspectRatio,
             pixelWidth: dims.width,
             pixelHeight: dims.height,
           });
           console.log(
-            `  [G0${pool.roomIndex + 1} ${bucket.length}/18] "${cand.title}" — ${cand.artist} (${cand.year}) [${cand.museum}]`
+            `  [G0${pool.roomIndex + 1} ${bucket.length}/18] "${cand.title}" — ${cand.artist} (${cand.year}) | ${cand.paletteFamily} | Y:${cand.yDepth}`
           );
         } catch {
           if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
@@ -512,7 +435,6 @@ async function main() {
     }
   }
 
-  // Step 3: Number sequentially work-01.jpg .. work-54.jpg across Gallery 01 -> 02 -> 03
   const finalWorks = [];
   for (let r = 0; r < 3; r++) {
     const bucket = roomBuckets[r].slice(0, 18);
@@ -529,11 +451,13 @@ async function main() {
         globalIndex: globalIdx,
         roomIndex: r,
         indexInRoom: idxInRoom,
-        boardMatch: item.boardMatch,
         title: item.title,
         artist: item.artist,
         year: item.year,
         movement: item.movement,
+        subject: item.subject,
+        paletteFamily: item.paletteFamily,
+        yDepth: item.yDepth,
         medium: item.medium,
         museum: item.museum,
         accessionNumber: item.accessionNumber,
@@ -550,17 +474,33 @@ async function main() {
 
   fs.writeFileSync(OUTPUT_CSV_PATH, buildCsvContent(finalWorks), 'utf-8');
 
-  const tsContent = `// Auto-generated by scripts/fetch-collection.mjs — verified Public Domain / CC0 works
+  const tsContent = `// Auto-generated by scripts/fetch-collection.mjs — verified CC0 Impressionism & Post-Impressionism works
+export type SubjectCategory =
+  | 'Water & Atmosphere'
+  | 'Gardens & Fields'
+  | 'Modern Paris & Stage'
+  | 'Figures & Interiors';
+
+export type PaletteFamily =
+  | 'Cerulean & Mist'
+  | 'Sunlit Ochre'
+  | 'Emerald & Garden'
+  | 'Coral & Rose';
+
+export type YDepthLevel = 1 | 2 | 3 | 4 | 5;
+
 export interface GeneratedWorkRecord {
   id: string;
   globalIndex: number;
   roomIndex: number;
   indexInRoom: number;
-  boardMatch: boolean;
   title: string;
   artist: string;
   year: number;
   movement: string;
+  subject: SubjectCategory;
+  paletteFamily: PaletteFamily;
+  yDepth: YDepthLevel;
   medium: string;
   museum: string;
   accessionNumber: string;
@@ -576,8 +516,7 @@ export interface GeneratedWorkRecord {
 export const GENERATED_WORKS: GeneratedWorkRecord[] = ${JSON.stringify(finalWorks, null, 2)};
 `;
   fs.writeFileSync(OUTPUT_TS_PATH, tsContent, 'utf-8');
-
-  console.log(`\nSaved ${finalWorks.length}/54 clean, clothed artworks to public/collection.csv and public/artworks/`);
+  console.log(`\nSaved ${finalWorks.length}/54 Impressionism & Post-Impressionism works to public/collection.csv`);
 }
 
 main().catch((err) => {

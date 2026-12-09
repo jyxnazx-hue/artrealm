@@ -1,17 +1,25 @@
 import { create } from 'zustand';
-import { GENERATED_WORKS } from '../data/generatedCollection';
+import {
+  GENERATED_WORKS,
+  type PaletteFamily,
+  type SubjectCategory,
+  type YDepthLevel,
+} from '../data/generatedCollection';
 
 export interface ArtworkItem {
   id: string;
   globalIndex: number;
   roomIndex: number;
   wallIndex: number;
-  globalWall: number;     // Continuous coordinate including doorway stops
-  slotInWall: 0 | 1 | 2;  // Left (0), Center (1), Right (2)
+  globalWall: number;
+  slotInWall: 0 | 1 | 2;
   title: string;
   artist: string;
   year: number;
   movement: string;
+  subject: SubjectCategory;
+  paletteFamily: PaletteFamily;
+  yDepth: YDepthLevel;
   medium: string;
   museum: string;
   license: string;
@@ -27,27 +35,38 @@ export interface RoomMeta {
   era: string;
 }
 
-const FALLBACK_SEEDS = [
-  { title: 'The Dancing Couple', artist: 'Jan Steen', year: 1663, movement: 'Dutch Golden Age', aspectRatio: 1.38, toneHex: '#7B6956', glowHex: '#FFE8C2' },
-  { title: 'Girl with a Pearl Earring', artist: 'Johannes Vermeer', year: 1665, movement: 'Dutch Golden Age', aspectRatio: 0.86, toneHex: '#5A6770', glowHex: '#FFF0D8' },
-  { title: 'Two Women at a Window', artist: 'Bartolomé Esteban Murillo', year: 1655, movement: 'Baroque', aspectRatio: 0.82, toneHex: '#6E5E4F', glowHex: '#FFE8C2' },
-  { title: 'Flower Still Life', artist: 'Ambrosius Bosschaert', year: 1614, movement: 'Dutch Golden Age', aspectRatio: 1.32, toneHex: '#686A5C', glowHex: '#FFF0D4' },
-  { title: 'The Threatened Swan', artist: 'Jan Asselijn', year: 1650, movement: 'Dutch Golden Age', aspectRatio: 1.24, toneHex: '#757B72', glowHex: '#FFF2DC' },
-  { title: 'The Garden of Love', artist: 'Peter Paul Rubens', year: 1633, movement: 'Flemish Baroque', aspectRatio: 1.42, toneHex: '#7D6A54', glowHex: '#FFE6BE' },
+const FALLBACK_SEEDS: {
+  title: string;
+  artist: string;
+  year: number;
+  movement: string;
+  subject: SubjectCategory;
+  paletteFamily: PaletteFamily;
+  yDepth: YDepthLevel;
+  aspectRatio: number;
+  toneHex: string;
+  glowHex: string;
+}[] = [
+  { title: 'Arrival of the Normandy Train, Gare Saint-Lazare', artist: 'Claude Monet', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 4, aspectRatio: 1.33, toneHex: '#8E9AA4', glowHex: '#FFF0D4' },
+  { title: 'Paris Street; Rainy Day', artist: 'Gustave Caillebotte', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 5, aspectRatio: 1.30, toneHex: '#889098', glowHex: '#EFE6D5' },
+  { title: 'Water Lilies', artist: 'Claude Monet', year: 1906, movement: 'High Impressionism', subject: 'Water & Atmosphere', paletteFamily: 'Emerald & Garden', yDepth: 1, aspectRatio: 1.12, toneHex: '#7A9688', glowHex: '#E8F2D8' },
+  { title: 'Two Sisters (On the Terrace)', artist: 'Pierre-Auguste Renoir', year: 1881, movement: 'High Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Coral & Rose', yDepth: 4, aspectRatio: 0.81, toneHex: '#9C8A88', glowHex: '#FFE2B0' },
+  { title: 'The Bedroom', artist: 'Vincent van Gogh', year: 1889, movement: 'Post-Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Sunlit Ochre', yDepth: 3, aspectRatio: 1.26, toneHex: '#8F9AA2', glowHex: '#FFF2D6' },
+  { title: 'A Sunday on La Grande Jatte', artist: 'Georges Seurat', year: 1884, movement: 'Post-Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Emerald & Garden', yDepth: 5, aspectRatio: 1.48, toneHex: '#7F9478', glowHex: '#FFF1D4' },
 ];
 
 export const WORKS_PER_WALL = 3;
 export const TOTAL_ROOMS = 3;
 export const WALLS_PER_ROOM = GENERATED_WORKS.length >= 54 ? 6 : 4;
-export const ROOM_STRIDE = WALLS_PER_ROOM + 1; // Artwork walls + 1 doorway stop bay
+export const ROOM_STRIDE = WALLS_PER_ROOM + 1;
 export const WORKS_PER_ROOM = WORKS_PER_WALL * WALLS_PER_ROOM;
 export const TOTAL_ARTWORKS = WORKS_PER_ROOM * TOTAL_ROOMS;
 export const MAX_GLOBAL_WALL = (TOTAL_ROOMS - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
 
 export const ROOMS: RoomMeta[] = [
-  { index: 0, title: 'Gallery 01 · Dutch Golden Age — Interiors & Light', era: '1610–1685' },
-  { index: 1, title: 'Gallery 02 · Dutch Golden Age — Still Life & Flora', era: '1615–1705' },
-  { index: 2, title: 'Gallery 03 · Baroque & Golden Age — Portraits & Landscapes', era: '1625–1695' },
+  { index: 0, title: 'Gallery 01 · Early Impressionism — Plein Air & Paris', era: '1865–1878' },
+  { index: 1, title: 'Gallery 02 · High Impressionism — Light & Gardens', era: '1879–1906' },
+  { index: 2, title: 'Gallery 03 · Post-Impressionism — Color & Impasto', era: '1884–1908' },
 ];
 
 export const ALL_ARTWORKS: ArtworkItem[] = Array.from({ length: TOTAL_ARTWORKS }, (_, i) => {
@@ -72,6 +91,9 @@ export const ALL_ARTWORKS: ArtworkItem[] = Array.from({ length: TOTAL_ARTWORKS }
       artist: real.artist,
       year: real.year,
       movement: real.movement,
+      subject: real.subject,
+      paletteFamily: real.paletteFamily,
+      yDepth: real.yDepth,
       medium: real.medium,
       museum: real.museum,
       license: real.license,
@@ -93,6 +115,9 @@ export const ALL_ARTWORKS: ArtworkItem[] = Array.from({ length: TOTAL_ARTWORKS }
     artist: fallback.artist,
     year: fallback.year,
     movement: fallback.movement,
+    subject: fallback.subject,
+    paletteFamily: fallback.paletteFamily,
+    yDepth: fallback.yDepth,
     medium: 'Oil on canvas',
     museum: 'Open Access Collection',
     license: 'CC0 1.0 Public Domain',
@@ -103,7 +128,6 @@ export const ALL_ARTWORKS: ArtworkItem[] = Array.from({ length: TOTAL_ARTWORKS }
   };
 });
 
-/** Returns true if the given globalWall index is an archway entrance between two galleries */
 export function isDoorwayWall(wall: number): boolean {
   const rounded = Math.round(wall);
   const room = Math.floor(rounded / ROOM_STRIDE);
@@ -115,17 +139,11 @@ export function roomToGlobalWall(roomIndex: number, wallIndex = 0): number {
   return roomIndex * ROOM_STRIDE + wallIndex;
 }
 
-/**
- * Snaps to the nearest valid bay OR doorway entrance stop so users naturally pause at doors.
- */
 export function snapToValidStop(rawWall: number): number {
   const clamped = Math.max(0, Math.min(MAX_GLOBAL_WALL, rawWall));
   return Math.round(clamped);
 }
 
-/**
- * Steps one bay at a time—including stopping at the doorway entrance between rooms.
- */
 export function getAdjacentStop(currentWall: number, delta: -1 | 1): number {
   const base = snapToValidStop(currentWall);
   return Math.max(0, Math.min(MAX_GLOBAL_WALL, base + delta));

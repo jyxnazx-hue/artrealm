@@ -1,172 +1,212 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { createGalleryWallMaps, createMarblePilasterMaps } from './classicalMaterials';
 
 interface CurvedWallProps {
   wallRadius: number;
-  roomIndex?: number;
+  roomIndex: number;
   springPosRef: React.MutableRefObject<number>;
   hoveredAngleRef: React.MutableRefObject<number | null>;
-  doorwayLightDipRef?: React.MutableRefObject<number>;
+  doorwayLightDipRef: React.MutableRefObject<number>;
 }
-
-const WALL_VERT = `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const WALL_FRAG = `
-  precision mediump float;
-  varying vec2 vUv;
-
-  uniform float uScrollPhase;
-  uniform float uHoverU;
-  uniform float uHoverActive;
-  uniform float uDoorwayShade;
-
-  float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-  }
-
-  float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
-      f.y
-    );
-  }
-
-  void main() {
-    vec2 uv = vUv;
-
-    // Warm illuminated cream-parchment center -> rich warm umber edges
-    vec3 centerCream = vec3(0.91, 0.85, 0.74);   // #E8D9BD warm lit plaster
-    vec3 midBronze   = vec3(0.62, 0.53, 0.41);   // #9E8769 warm mid-wall
-    vec3 edgeUmber   = vec3(0.24, 0.19, 0.14);   // #3D3024 deep gallery shadow
-
-    vec2 centered = (uv - 0.5) * vec2(1.65, 1.85);
-    float radial = length(centered);
-
-    vec3 col = mix(centerCream, midBronze, smoothstep(0.08, 0.68, radial));
-    col = mix(col, edgeUmber, smoothstep(0.55, 1.25, radial));
-
-    // Subtle organic plaster texture drifting smoothly as you walk
-    float worldU = uv.x * 14.0 + uScrollPhase;
-    float plaster = noise(vec2(worldU * 3.2, uv.y * 7.5)) * 0.6
-                  + noise(vec2(worldU * 8.5, uv.y * 16.0)) * 0.4;
-    col += (plaster - 0.5) * 0.028;
-
-    // Subtle upper cornice & lower dado architectural shadow lines
-    float topMolding = exp(-pow((uv.y - 0.94) * 90.0, 2.0));
-    float bottomDado = exp(-pow((uv.y - 0.12) * 90.0, 2.0));
-    col -= vec3(0.07) * (topMolding + bottomDado);
-
-    // Reactive warm spotlight glow behind hovered artwork
-    float dx = (uv.x - uHoverU) * 3.8;
-    float dy = (uv.y - 0.52) * 2.1;
-    float spotDist = length(vec2(dx, dy));
-    float hoverGlow = exp(-spotDist * spotDist * 3.4) * uHoverActive;
-    col += vec3(0.20, 0.16, 0.11) * hoverGlow;
-
-    col *= uDoorwayShade;
-
-    // Fine archival micro-grain
-    float grain = (hash(gl_FragCoord.xy) - 0.5) * 0.012;
-    gl_FragColor = vec4(col + grain, 1.0);
-  }
-`;
 
 export const CurvedWall: React.FC<CurvedWallProps> = ({
   wallRadius,
+  roomIndex,
   springPosRef,
   hoveredAngleRef,
   doorwayLightDipRef,
 }) => {
-  const matRef = useRef<THREE.ShaderMaterial>(null);
+  const hoverLightRef = useRef<THREE.PointLight>(null);
+  const wallMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
   const wallHeight = 4.15;
   const arcAngle = Math.PI * 0.56;
 
-  const cylinderGeo = useMemo(() => {
+  const wallMaps = useMemo(() => createGalleryWallMaps(roomIndex), [roomIndex]);
+  const stoneMaps = useMemo(() => createMarblePilasterMaps(), []);
+
+  useEffect(() => {
+    return () => wallMaps.dispose();
+  }, [wallMaps]);
+
+  useEffect(() => {
+    return () => stoneMaps.dispose();
+  }, [stoneMaps]);
+
+  const { cylinderGeo, crownFaceGeo, crownLipGeo, coveStripGeo } = useMemo(() => {
     const thetaStart = Math.PI - arcAngle * 0.5;
-    const geo = new THREE.CylinderGeometry(
+    const ringStart = Math.PI * 0.5 - arcAngle * 0.5;
+
+    const mainWall = new THREE.CylinderGeometry(
       wallRadius,
       wallRadius,
       wallHeight,
+      96,
+      24,
+      true,
+      thetaStart,
+      arcAngle
+    );
+    mainWall.scale(-1, 1, 1);
+
+    // Warm gallery spotlight falloff toward outer wings while keeping the mottled cream stage bright
+    const uvAttr = mainWall.attributes.uv;
+    const colors = new Float32Array(uvAttr.count * 3);
+    const centerTint = new THREE.Color('#FFFFFF');
+    const midTint = new THREE.Color('#F3EAD8');
+    const wingTint = new THREE.Color('#B5A48A');
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < uvAttr.count; i++) {
+      const u = uvAttr.getX(i);
+      const v = uvAttr.getY(i);
+      const dx = (u - 0.5) * 1.55;
+      const dy = (v - 0.5) * 1.38;
+      const radial = Math.min(1.4, Math.hypot(dx, dy));
+
+      if (radial < 0.72) {
+        tmp.lerpColors(centerTint, midTint, radial / 0.72);
+      } else {
+        tmp.lerpColors(midTint, wingTint, Math.min(1, (radial - 0.72) / 0.68));
+      }
+
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
+    }
+    mainWall.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const crownFace = new THREE.CylinderGeometry(
+      wallRadius - 0.085,
+      wallRadius - 0.085,
+      0.11,
       96,
       1,
       true,
       thetaStart,
       arcAngle
     );
-    geo.scale(-1, 1, 1);
-    return geo;
+    crownFace.scale(-1, 1, 1);
+
+    const crownLip = new THREE.RingGeometry(
+      wallRadius - 0.085,
+      wallRadius,
+      96,
+      1,
+      ringStart,
+      arcAngle
+    );
+
+    const coveStrip = new THREE.CylinderGeometry(
+      wallRadius - 0.018,
+      wallRadius - 0.018,
+      0.022,
+      96,
+      1,
+      true,
+      thetaStart,
+      arcAngle
+    );
+    coveStrip.scale(-1, 1, 1);
+
+    return {
+      cylinderGeo: mainWall,
+      crownFaceGeo: crownFace,
+      crownLipGeo: crownLip,
+      coveStripGeo: coveStrip,
+    };
   }, [wallRadius, wallHeight, arcAngle]);
 
-  const uniforms = useMemo(
-    () => ({
-      uScrollPhase: { value: 0 },
-      uHoverU: { value: 0.5 },
-      uHoverActive: { value: 0 },
-      uDoorwayShade: { value: 1 },
-    }),
-    []
-  );
-
   useFrame((_, delta) => {
-    const mat = matRef.current;
-    if (!mat) return;
     const dt = Math.min(delta, 0.05);
 
-    mat.uniforms.uScrollPhase.value = springPosRef.current;
+    // Aligns one full walnut-and-gold architectural surround per bay (arcAngle / wallBayArc ≈ 3.2 bays across arc)
+    const baysPerArc = arcAngle / 0.55;
+    wallMaps.albedoMap.repeat.set(baysPerArc, 1);
+    wallMaps.normalMap.repeat.set(baysPerArc, 1);
+    wallMaps.roughnessMap.repeat.set(baysPerArc, 1);
 
-    const dip = doorwayLightDipRef?.current ?? 0;
-    mat.uniforms.uDoorwayShade.value = 1 - Math.min(0.18, Math.max(0, dip));
+    const uvOffsetX = springPosRef.current - baysPerArc * 0.5 + 0.5;
+    wallMaps.albedoMap.offset.x = uvOffsetX;
+    wallMaps.normalMap.offset.x = uvOffsetX;
+    wallMaps.roughnessMap.offset.x = uvOffsetX;
 
-    const hoverTheta = hoveredAngleRef.current;
-    const targetActive = hoverTheta !== null ? 1 : 0;
-    const targetU = hoverTheta !== null ? 0.5 + hoverTheta / arcAngle : 0.5;
+    if (wallMatRef.current) {
+      const shade = 1 - Math.min(0.16, Math.max(0, doorwayLightDipRef.current));
+      wallMatRef.current.color.setRGB(shade, shade, shade);
+    }
 
-    const alpha = 1 - Math.exp(-dt * 8.5);
-    mat.uniforms.uHoverActive.value += (targetActive - mat.uniforms.uHoverActive.value) * alpha;
-    mat.uniforms.uHoverU.value += (targetU - mat.uniforms.uHoverU.value) * alpha;
+    const light = hoverLightRef.current;
+    if (light) {
+      const hoverTheta = hoveredAngleRef.current;
+      const targetIntensity = hoverTheta !== null ? 2.4 : 0.9;
+      const theta = hoverTheta ?? 0;
+      const r = wallRadius - 1.1;
+
+      const alpha = 1 - Math.exp(-dt * 9);
+      const targetX = Math.sin(theta) * r;
+      const targetZ = -Math.cos(theta) * r;
+
+      light.position.x += (targetX - light.position.x) * alpha;
+      light.position.z += (targetZ - light.position.z) * alpha;
+      light.position.y = 0.65;
+      light.intensity += (targetIntensity - light.intensity) * alpha;
+    }
   });
 
   return (
     <group position={[0, 1.5, wallRadius]}>
-      {/* Main concave cream-parchment & warm-umber spotlight wall */}
-      <mesh geometry={cylinderGeo}>
-        <shaderMaterial
-          ref={matRef}
-          uniforms={uniforms}
-          vertexShader={WALL_VERT}
-          fragmentShader={WALL_FRAG}
+      {/* Main concave mottled cream-plaster stage inside walnut surround */}
+      <mesh geometry={cylinderGeo} receiveShadow>
+        <meshStandardMaterial
+          ref={wallMatRef}
+          map={wallMaps.albedoMap}
+          normalMap={wallMaps.normalMap}
+          normalScale={new THREE.Vector2(0.75, 0.75)}
+          roughnessMap={wallMaps.roughnessMap}
+          roughness={0.82}
+          metalness={0.04}
+          vertexColors
           side={THREE.FrontSide}
         />
       </mesh>
 
-      {/* Dark warm umber ceiling band */}
-      <mesh position={[0, wallHeight * 0.5 + 0.01, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <ringGeometry
-          args={[
-            Math.max(1, wallRadius - 9),
-            wallRadius + 0.6,
-            72,
-            1,
-            Math.PI * 0.5 - arcAngle * 0.65,
-            arcAngle * 1.3,
-          ]}
-        />
-        <meshBasicMaterial color="#2D241C" side={THREE.DoubleSide} />
+      {/* Focused gallery spotlight illuminating hovered artworks */}
+      <pointLight
+        ref={hoverLightRef}
+        position={[0, 0.65, -(wallRadius - 1.1)]}
+        color="#FFF6E5"
+        intensity={0.9}
+        distance={9.0}
+        decay={1.9}
+      />
+
+      {/* Warm cove-light line at upper cornice */}
+      <mesh geometry={coveStripGeo} position={[0, wallHeight * 0.5 - 0.014, 0]}>
+        <meshBasicMaterial color="#FFF8EA" />
       </mesh>
 
-      {/* Dark warm umber gallery floor band */}
-      <mesh position={[0, -wallHeight * 0.5 - 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Molded Cream-Marble Crown Cornice */}
+      <mesh geometry={crownFaceGeo} position={[0, wallHeight * 0.5 - 0.075, 0]}>
+        <meshStandardMaterial map={stoneMaps.albedoMap} roughness={0.76} color="#F3EBDC" />
+      </mesh>
+      <mesh
+        geometry={crownLipGeo}
+        position={[0, wallHeight * 0.5 - 0.14, 0]}
+        rotation={[Math.PI / 2, 0, 0]}
+      >
+        <meshStandardMaterial
+          map={stoneMaps.albedoMap}
+          roughness={0.8}
+          color="#D2C2A8"
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Warm Architectural Ceiling Band */}
+      <mesh position={[0, wallHeight * 0.5 + 0.005, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <ringGeometry
           args={[
             Math.max(1, wallRadius - 9),
@@ -177,7 +217,27 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
             arcAngle * 1.3,
           ]}
         />
-        <meshBasicMaterial color="#352B22" side={THREE.DoubleSide} />
+        <meshStandardMaterial color="#4A3A2B" roughness={0.9} side={THREE.DoubleSide} />
+      </mesh>
+
+      {/* Warm Parquet-Oak & Limestone Museum Floor Band */}
+      <mesh position={[0, -wallHeight * 0.5 - 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry
+          args={[
+            Math.max(1, wallRadius - 9),
+            wallRadius + 0.6,
+            72,
+            1,
+            Math.PI * 0.5 - arcAngle * 0.65,
+            arcAngle * 1.3,
+          ]}
+        />
+        <meshStandardMaterial
+          map={stoneMaps.albedoMap}
+          roughness={0.78}
+          color="#6E5740"
+          side={THREE.DoubleSide}
+        />
       </mesh>
     </group>
   );

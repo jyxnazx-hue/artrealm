@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { type ArtworkItem } from '../store/useMuseumStore';
-import { createAntiqueGoldFrameMaps } from './classicalMaterials';
+import { createCanvasWeaveMaps } from './classicalMaterials';
 
 interface ArtworkProps {
   work: ArtworkItem;
@@ -37,7 +37,6 @@ const CONTACT_SHADOW_VERT = `
   }
 `;
 
-/** Tight, feathered dark wall drop-shadow directly behind the thick gold frame (zero white box) */
 const CONTACT_SHADOW_FRAG = `
   precision mediump float;
   varying vec2 vUv;
@@ -45,10 +44,10 @@ const CONTACT_SHADOW_FRAG = `
 
   void main() {
     vec2 p = abs(vUv - 0.5) * 2.0;
-    vec2 q = max(p - vec2(0.76, 0.76), 0.0);
-    float dist = length(q) / 0.24;
-    float alpha = exp(-dist * dist * 4.5) * uShadowOpacity;
-    gl_FragColor = vec4(0.11, 0.08, 0.05, alpha);
+    vec2 q = max(p - vec2(0.78, 0.78), 0.0);
+    float dist = length(q) / 0.22;
+    float alpha = exp(-dist * dist * 4.8) * uShadowOpacity;
+    gl_FragColor = vec4(0.14, 0.10, 0.06, alpha);
   }
 `;
 
@@ -67,66 +66,17 @@ export const Artwork: React.FC<ArtworkProps> = ({
   onClickArtwork,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const canvasMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const canvasMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const shadowMatRef = useRef<THREE.ShaderMaterial>(null);
   const titleTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const metaTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
 
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
-
-  const frameMaps = useMemo(() => createAntiqueGoldFrameMaps(), []);
-  useEffect(() => {
-    return () => frameMaps.dispose();
-  }, [frameMaps]);
-
-  // Sculpted curved Baroque corner flourish & center crest geometries
-  const { cornerFlourishGeo, centerCrestGeo } = useMemo(() => {
-    // Organic curved Baroque corner acanthus scroll (pointing toward top-left [-1, +1])
-    const cornerShape = new THREE.Shape();
-    cornerShape.moveTo(-0.08, -0.08);
-    cornerShape.lineTo(0.10, -0.055);
-    cornerShape.quadraticCurveTo(0.06, 0.02, 0.015, 0.035);
-    cornerShape.bezierCurveTo(-0.015, 0.085, -0.075, 0.095, -0.095, 0.065);
-    cornerShape.bezierCurveTo(-0.115, 0.035, -0.095, -0.02, -0.055, -0.045);
-    cornerShape.quadraticCurveTo(-0.02, -0.06, 0.055, -0.10);
-    cornerShape.lineTo(-0.08, -0.08);
-
-    const cornerGeo = new THREE.ExtrudeGeometry(cornerShape, {
-      depth: 0.016,
-      bevelEnabled: true,
-      bevelThickness: 0.006,
-      bevelSize: 0.006,
-      bevelSegments: 2,
-      curveSegments: 24,
-    });
-
-    // Symmetrical Rococo shell & scroll crest for top & bottom frame centers
-    const crestShape = new THREE.Shape();
-    crestShape.moveTo(-0.14, -0.03);
-    crestShape.quadraticCurveTo(-0.08, 0.035, -0.035, 0.03);
-    crestShape.quadraticCurveTo(0, 0.075, 0.035, 0.03);
-    crestShape.quadraticCurveTo(0.08, 0.035, 0.14, -0.03);
-    crestShape.quadraticCurveTo(0.06, -0.05, 0, -0.042);
-    crestShape.quadraticCurveTo(-0.06, -0.05, -0.14, -0.03);
-
-    const crestGeo = new THREE.ExtrudeGeometry(crestShape, {
-      depth: 0.016,
-      bevelEnabled: true,
-      bevelThickness: 0.006,
-      bevelSize: 0.006,
-      bevelSegments: 2,
-      curveSegments: 24,
-    });
-
-    return { cornerFlourishGeo: cornerGeo, centerCrestGeo: crestGeo };
-  }, []);
+  const canvasWeave = useMemo(() => createCanvasWeaveMaps(), []);
 
   useEffect(() => {
-    return () => {
-      cornerFlourishGeo.dispose();
-      centerCrestGeo.dispose();
-    };
-  }, [cornerFlourishGeo, centerCrestGeo]);
+    return () => canvasWeave.dispose();
+  }, [canvasWeave]);
 
   const scaleRef = useRef(1);
   const brightnessRef = useRef(1);
@@ -168,8 +118,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
   }, [work.imageUrl]);
 
   const isCenterSlot = work.slotInWall === 1;
-  const maxHeight = isCenterSlot ? 1.44 : 1.30;
-  const maxWidth = isCenterSlot ? 1.82 : 1.64;
+  const maxHeight = isCenterSlot ? 1.50 : 1.36;
+  const maxWidth = isCenterSlot ? 1.90 : 1.72;
 
   let width = maxHeight * work.aspectRatio;
   let height = maxHeight;
@@ -178,18 +128,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
     height = width / work.aspectRatio;
   }
 
-  // Thick, rich antique-gold museum frame proportions
-  const innerLiner = 0.022;
-  const railWidth = 0.112;
-  const frameDepth = 0.068;
-  const innerW = width + innerLiner * 2;
-  const innerH = height + innerLiner * 2;
-  const outerW = innerW + railWidth * 2;
-  const outerH = innerH + railWidth * 2;
+  // Clean frameless stretched canvas depth
+  const canvasDepth = 0.028;
 
   const shadowUniforms = useMemo(
     () => ({
-      uShadowOpacity: { value: 0.42 },
+      uShadowOpacity: { value: 0.36 },
     }),
     []
   );
@@ -206,7 +150,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
       hoveredAngleRef.current = theta;
     }
 
-    const liftZ = isInspected ? 0.14 : isHovered ? 0.09 : 0;
+    const liftZ = isInspected ? 0.15 : isHovered ? 0.09 : 0;
     const r = wallRadius - 0.12 - liftZ;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
@@ -223,11 +167,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
       (targetBrightness - brightnessRef.current) * (1 - Math.exp(-dt * 10));
     if (canvasMatRef.current) {
       const b = brightnessRef.current;
-      canvasMatRef.current.color.setRGB(b, b, b);
+      canvasMatRef.current.color.setRGB(b * 0.45, b * 0.45, b * 0.45);
+      canvasMatRef.current.emissiveIntensity = b * 0.74;
     }
 
     if (shadowMatRef.current) {
-      const targetShadow = isHero ? 0.56 : 0.38;
+      const targetShadow = isHero ? 0.54 : 0.34;
       shadowMatRef.current.uniforms.uShadowOpacity.value +=
         (targetShadow - shadowMatRef.current.uniforms.uShadowOpacity.value) *
         (1 - Math.exp(-dt * 10));
@@ -246,7 +191,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
   const shortTitle =
     work.title.length > 36 ? `${work.title.slice(0, 34).trim()}…` : work.title;
-  const labelY = -(outerH * 0.5 + 0.11);
+  const labelY = -(height * 0.5 + 0.09);
 
   return (
     <group
@@ -265,9 +210,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onClickArtwork();
       }}
     >
-      {/* Feathered Dark Wall Drop-Shadow directly behind the frame (no white box) */}
-      <mesh position={[0, -0.018, -0.005]}>
-        <planeGeometry args={[outerW * 1.18, outerH * 1.18]} />
+      {/* Soft feathered drop-shadow behind the stretched canvas */}
+      <mesh position={[0, -0.016, -0.005]}>
+        <planeGeometry args={[width * 1.15, height * 1.15]} />
         <shaderMaterial
           ref={shadowMatRef}
           uniforms={shadowUniforms}
@@ -278,152 +223,38 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* Patinated Antique-Bronze Frame Backing (strictly behind painting) */}
-      <mesh position={[0, 0, frameDepth * 0.24]} castShadow>
-        <boxGeometry args={[outerW, outerH, frameDepth * 0.48]} />
-        <meshStandardMaterial color="#4D3715" roughness={0.48} metalness={0.55} />
+      {/* Stretched Gallery-Wrap Canvas Side Return (gives physical 2.8cm depth without a frame) */}
+      <mesh position={[0, 0, canvasDepth * 0.48]}>
+        <boxGeometry args={[width, height, canvasDepth * 0.96]} />
+        <meshStandardMaterial color="#3B2E22" roughness={0.78} />
       </mesh>
 
-      {/* 4 Thick Carved Antique-Gold Frame Rails */}
-      {/* Top Rail */}
-      <mesh position={[0, (innerH + railWidth) * 0.5, frameDepth * 0.5]}>
-        <boxGeometry args={[outerW, railWidth, frameDepth]} />
-        <meshStandardMaterial
-          map={frameMaps.albedoMap}
-          normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.4, 1.4)}
-          roughnessMap={frameMaps.roughnessMap}
-          color="#F5DC9C"
-          roughness={0.34}
-          metalness={0.72}
-        />
-      </mesh>
-
-      {/* Bottom Rail */}
-      <mesh
-        position={[0, -(innerH + railWidth) * 0.5, frameDepth * 0.5]}
-        rotation={[0, 0, Math.PI]}
-      >
-        <boxGeometry args={[outerW, railWidth, frameDepth]} />
-        <meshStandardMaterial
-          map={frameMaps.albedoMap}
-          normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.4, 1.4)}
-          roughnessMap={frameMaps.roughnessMap}
-          color="#F5DC9C"
-          roughness={0.34}
-          metalness={0.72}
-        />
-      </mesh>
-
-      {/* Left Rail */}
-      <mesh
-        position={[-(innerW + railWidth) * 0.5, 0, frameDepth * 0.5]}
-        rotation={[0, 0, Math.PI * 0.5]}
-      >
-        <boxGeometry args={[innerH, railWidth, frameDepth]} />
-        <meshStandardMaterial
-          map={frameMaps.albedoMap}
-          normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.4, 1.4)}
-          roughnessMap={frameMaps.roughnessMap}
-          color="#F5DC9C"
-          roughness={0.34}
-          metalness={0.72}
-        />
-      </mesh>
-
-      {/* Right Rail */}
-      <mesh
-        position={[(innerW + railWidth) * 0.5, 0, frameDepth * 0.5]}
-        rotation={[0, 0, -Math.PI * 0.5]}
-      >
-        <boxGeometry args={[innerH, railWidth, frameDepth]} />
-        <meshStandardMaterial
-          map={frameMaps.albedoMap}
-          normalMap={frameMaps.normalMap}
-          normalScale={new THREE.Vector2(1.4, 1.4)}
-          roughnessMap={frameMaps.roughnessMap}
-          color="#F5DC9C"
-          roughness={0.34}
-          metalness={0.72}
-        />
-      </mesh>
-
-      {/* 4 Sculpted Baroque Corner Acanthus Flourishes */}
-      {(
-        [
-          [-1, 1, 0],
-          [1, 1, -Math.PI * 0.5],
-          [1, -1, Math.PI],
-          [-1, -1, Math.PI * 0.5],
-        ] as const
-      ).map(([sx, sy, rotZ], idx) => (
-        <mesh
-          key={`corner-flourish-${idx}`}
-          geometry={cornerFlourishGeo}
-          position={[
-            sx * (innerW * 0.5 + railWidth * 0.48),
-            sy * (innerH * 0.5 + railWidth * 0.48),
-            frameDepth - 0.002,
-          ]}
-          rotation={[0, 0, rotZ]}
-        >
-          <meshStandardMaterial
-            map={frameMaps.albedoMap}
-            normalMap={frameMaps.normalMap}
-            color="#F7E2A6"
-            roughness={0.32}
-            metalness={0.74}
-          />
-        </mesh>
-      ))}
-
-      {/* Top & Bottom Center Carved Rococo Shell Crests */}
-      {(
-        [
-          [1, 0],
-          [-1, Math.PI],
-        ] as const
-      ).map(([sy, rotZ], idx) => (
-        <mesh
-          key={`center-crest-${idx}`}
-          geometry={centerCrestGeo}
-          position={[0, sy * (innerH * 0.5 + railWidth * 0.72), frameDepth - 0.002]}
-          rotation={[0, 0, rotZ]}
-        >
-          <meshStandardMaterial
-            map={frameMaps.albedoMap}
-            normalMap={frameMaps.normalMap}
-            color="#F7E2A6"
-            roughness={0.32}
-            metalness={0.74}
-          />
-        </mesh>
-      ))}
-
-      {/* Stepped Inner Antique-Gold Liner & Shadow Rabbet */}
-      <mesh position={[0, 0, frameDepth * 0.74]}>
-        <planeGeometry args={[innerW, innerH]} />
-        <meshStandardMaterial color="#DFBE74" roughness={0.36} metalness={0.68} />
-      </mesh>
-      <mesh position={[0, 0, frameDepth * 0.78]}>
-        <planeGeometry args={[width + 0.01, height + 0.01]} />
-        <meshBasicMaterial color="#24180A" toneMapped={false} />
-      </mesh>
-
-      {/* Crisp Artwork Canvas */}
-      <mesh position={[0, 0, frameDepth * 0.82]}>
+      {/* Crisp Frameless Oil Painting Surface with Woven-Linen Sheen */}
+      <mesh position={[0, 0, canvasDepth + 0.002]}>
         <planeGeometry args={[width, height]} />
         {texture ? (
-          <meshBasicMaterial
+          <meshStandardMaterial
             ref={canvasMatRef}
             key={texture.uuid}
             map={texture}
+            emissiveMap={texture}
+            emissive="#FFFFFF"
+            emissiveIntensity={0.74}
+            normalMap={canvasWeave.normalMap}
+            normalScale={new THREE.Vector2(0.16, 0.16)}
+            roughness={0.58}
+            metalness={0.03}
             toneMapped={false}
           />
         ) : (
-          <meshBasicMaterial ref={canvasMatRef} color={work.toneHex} toneMapped={false} />
+          <meshStandardMaterial
+            ref={canvasMatRef}
+            color={work.toneHex}
+            emissive={work.toneHex}
+            emissiveIntensity={0.74}
+            roughness={0.65}
+            toneMapped={false}
+          />
         )}
       </mesh>
 
@@ -432,7 +263,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
         ref={titleTextRef}
         font={SERIF_FONT_URL}
         position={[0, labelY, 0.025]}
-        fontSize={0.052}
+        fontSize={0.05}
         color={isHovered ? '#231A11' : '#33281D'}
         fillOpacity={labelsVisible ? 1 : 0}
         anchorX="center"
@@ -445,8 +276,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
       <Text
         ref={metaTextRef}
         font={SERIF_FONT_URL}
-        position={[0, labelY - 0.068, 0.025]}
-        fontSize={0.044}
+        position={[0, labelY - 0.064, 0.025]}
+        fontSize={0.042}
         color="#524333"
         fillOpacity={labelsVisible ? 0.88 : 0}
         anchorX="center"
