@@ -5,8 +5,8 @@ export interface ArtworkItem {
   id: string;
   globalIndex: number;
   roomIndex: number;
-  wallIndex: number;      // 0..3 within room
-  globalWall: number;     // Continuous gallery coordinate: roomIndex * 5 + wallIndex
+  wallIndex: number;
+  globalWall: number;     // Continuous coordinate including doorway stops
   slotInWall: 0 | 1 | 2;  // Left (0), Center (1), Right (2)
   title: string;
   artist: string;
@@ -28,23 +28,20 @@ export interface RoomMeta {
 }
 
 const FALLBACK_SEEDS = [
-  { title: 'The Dancing Couple', artist: 'Jan Steen', year: 1663, movement: 'Dutch Golden Age', aspectRatio: 1.38, toneHex: '#7B6956', glowHex: '#FFE4B8' },
+  { title: 'The Dancing Couple', artist: 'Jan Steen', year: 1663, movement: 'Dutch Golden Age', aspectRatio: 1.38, toneHex: '#7B6956', glowHex: '#FFE8C2' },
+  { title: 'Girl with a Pearl Earring', artist: 'Johannes Vermeer', year: 1665, movement: 'Dutch Golden Age', aspectRatio: 0.86, toneHex: '#5A6770', glowHex: '#FFF0D8' },
   { title: 'Two Women at a Window', artist: 'Bartolomé Esteban Murillo', year: 1655, movement: 'Baroque', aspectRatio: 0.82, toneHex: '#6E5E4F', glowHex: '#FFE8C2' },
   { title: 'Flower Still Life', artist: 'Ambrosius Bosschaert', year: 1614, movement: 'Dutch Golden Age', aspectRatio: 1.32, toneHex: '#686A5C', glowHex: '#FFF0D4' },
-  { title: 'Young Girl Reading', artist: 'Jean-Honoré Fragonard', year: 1769, movement: 'French Rococo', aspectRatio: 0.80, toneHex: '#9E8562', glowHex: '#FFE9C2' },
-  { title: 'The Love Letter', artist: 'Jean-Honoré Fragonard', year: 1770, movement: 'French Rococo', aspectRatio: 0.81, toneHex: '#8E7358', glowHex: '#FFE4BA' },
-  { title: 'The Afternoon Meal', artist: 'Luis Meléndez', year: 1772, movement: '18th-Century Still Life', aspectRatio: 1.44, toneHex: '#6E6352', glowHex: '#FFF1D4' },
-  { title: 'Lady Maria Conyngham', artist: 'Sir Thomas Lawrence', year: 1824, movement: 'Regency Portraiture', aspectRatio: 0.81, toneHex: '#7A6C62', glowHex: '#FFEAD0' },
-  { title: 'Magnolias on Gold Velvet Cloth', artist: 'Martin Johnson Heade', year: 1888, movement: '19th-Century Still Life', aspectRatio: 1.62, toneHex: '#6D6448', glowHex: '#FFF2D6' },
+  { title: 'The Threatened Swan', artist: 'Jan Asselijn', year: 1650, movement: 'Dutch Golden Age', aspectRatio: 1.24, toneHex: '#757B72', glowHex: '#FFF2DC' },
   { title: 'The Garden of Love', artist: 'Peter Paul Rubens', year: 1633, movement: 'Flemish Baroque', aspectRatio: 1.42, toneHex: '#7D6A54', glowHex: '#FFE6BE' },
 ];
 
 export const WORKS_PER_WALL = 3;
-export const WALLS_PER_ROOM = 4;
-export const ROOM_STRIDE = WALLS_PER_ROOM + 1; // 4 artwork walls + 1 doorway threshold
-export const WORKS_PER_ROOM = WORKS_PER_WALL * WALLS_PER_ROOM; // 12 works per gallery
 export const TOTAL_ROOMS = 3;
-export const TOTAL_ARTWORKS = WORKS_PER_ROOM * TOTAL_ROOMS; // 36 works
+export const WALLS_PER_ROOM = GENERATED_WORKS.length >= 54 ? 6 : 4;
+export const ROOM_STRIDE = WALLS_PER_ROOM + 1; // Artwork walls + 1 doorway stop bay
+export const WORKS_PER_ROOM = WORKS_PER_WALL * WALLS_PER_ROOM;
+export const TOTAL_ARTWORKS = WORKS_PER_ROOM * TOTAL_ROOMS;
 export const MAX_GLOBAL_WALL = (TOTAL_ROOMS - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
 
 export const ROOMS: RoomMeta[] = [
@@ -106,41 +103,32 @@ export const ALL_ARTWORKS: ArtworkItem[] = Array.from({ length: TOTAL_ARTWORKS }
   };
 });
 
+/** Returns true if the given globalWall index is an archway entrance between two galleries */
+export function isDoorwayWall(wall: number): boolean {
+  const rounded = Math.round(wall);
+  const room = Math.floor(rounded / ROOM_STRIDE);
+  const local = rounded % ROOM_STRIDE;
+  return room >= 0 && room < TOTAL_ROOMS - 1 && local === WALLS_PER_ROOM;
+}
+
 export function roomToGlobalWall(roomIndex: number, wallIndex = 0): number {
   return roomIndex * ROOM_STRIDE + wallIndex;
 }
 
-export function snapToValidArtworkWall(rawWall: number, biasDir = 0): number {
+/**
+ * Snaps to the nearest valid bay OR doorway entrance stop so users naturally pause at doors.
+ */
+export function snapToValidStop(rawWall: number): number {
   const clamped = Math.max(0, Math.min(MAX_GLOBAL_WALL, rawWall));
-  const rounded = Math.round(clamped);
-  const room = Math.floor(rounded / ROOM_STRIDE);
-  const local = rounded % ROOM_STRIDE;
-
-  if (local === WALLS_PER_ROOM) {
-    if (biasDir >= 0 && room < TOTAL_ROOMS - 1) {
-      return (room + 1) * ROOM_STRIDE;
-    }
-    return room * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
-  }
-  return rounded;
+  return Math.round(clamped);
 }
 
-export function getAdjacentArtworkWall(currentWall: number, delta: -1 | 1): number {
-  const base = snapToValidArtworkWall(currentWall, delta);
-  const room = Math.floor(base / ROOM_STRIDE);
-  const local = base % ROOM_STRIDE;
-
-  if (delta === 1) {
-    if (local === WALLS_PER_ROOM - 1 && room < TOTAL_ROOMS - 1) {
-      return (room + 1) * ROOM_STRIDE;
-    }
-    return Math.min(MAX_GLOBAL_WALL, base + 1);
-  } else {
-    if (local === 0 && room > 0) {
-      return (room - 1) * ROOM_STRIDE + (WALLS_PER_ROOM - 1);
-    }
-    return Math.max(0, base - 1);
-  }
+/**
+ * Steps one bay at a time—including stopping at the doorway entrance between rooms.
+ */
+export function getAdjacentStop(currentWall: number, delta: -1 | 1): number {
+  const base = snapToValidStop(currentWall);
+  return Math.max(0, Math.min(MAX_GLOBAL_WALL, base + delta));
 }
 
 export type MotionMode = 'idle' | 'tween' | 'glide' | 'cruise' | 'settle';
@@ -166,7 +154,7 @@ export function createInitialMotionController(initialWall = 0): MotionController
     targetWall: initialWall,
     tweenStartWall: initialWall,
     tweenElapsed: 0,
-    tweenDuration: 0.85,
+    tweenDuration: 0.78,
     glideInputVel: 0,
     cruiseDir: 0,
     cruiseElapsed: 0,
@@ -176,10 +164,14 @@ export function createInitialMotionController(initialWall = 0): MotionController
 export interface MuseumState {
   activeGlobalWall: number;
   hoveredWork: ArtworkItem | null;
+  hoveredPortal: boolean;
+  inspectedWork: ArtworkItem | null;
   isMoving: boolean;
   jumpFadeActive: boolean;
 
   setHoveredWork: (work: ArtworkItem | null) => void;
+  setHoveredPortal: (hovered: boolean) => void;
+  setInspectedWork: (work: ArtworkItem | null) => void;
   setIsMoving: (moving: boolean) => void;
   syncActiveWall: (rawPosition: number) => void;
   triggerReducedSnap: (destinationWall: number) => void;
@@ -188,27 +180,37 @@ export interface MuseumState {
 export const useMuseumStore = create<MuseumState>((set, get) => ({
   activeGlobalWall: 0,
   hoveredWork: null,
+  hoveredPortal: false,
+  inspectedWork: null,
   isMoving: false,
   jumpFadeActive: false,
 
   setHoveredWork: (work) => set({ hoveredWork: work }),
 
+  setHoveredPortal: (hovered) => set({ hoveredPortal: hovered }),
+
+  setInspectedWork: (work) => set({ inspectedWork: work }),
+
   setIsMoving: (moving) => {
     if (get().isMoving !== moving) {
-      set({ isMoving: moving, hoveredWork: moving ? null : get().hoveredWork });
+      set({
+        isMoving: moving,
+        hoveredWork: moving ? null : get().hoveredWork,
+        hoveredPortal: moving ? false : get().hoveredPortal,
+      });
     }
   },
 
   syncActiveWall: (rawPosition) => {
-    const validWall = snapToValidArtworkWall(rawPosition);
-    if (validWall !== get().activeGlobalWall) {
-      set({ activeGlobalWall: validWall });
+    const validStop = snapToValidStop(rawPosition);
+    if (validStop !== get().activeGlobalWall) {
+      set({ activeGlobalWall: validStop });
     }
   },
 
   triggerReducedSnap: (destinationWall) => {
-    const valid = snapToValidArtworkWall(destinationWall);
-    set({ jumpFadeActive: true, isMoving: true, hoveredWork: null });
+    const valid = snapToValidStop(destinationWall);
+    set({ jumpFadeActive: true, isMoving: true, hoveredWork: null, inspectedWork: null });
     window.setTimeout(() => {
       set({ activeGlobalWall: valid });
       window.setTimeout(() => {

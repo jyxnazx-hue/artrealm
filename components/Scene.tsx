@@ -2,15 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useThree } from '@react-three/fiber';
 import { ContactShadows } from '@react-three/drei';
 import { Leva, useControls } from 'leva';
-import { CustomCursor } from './CustomCursor';
 import {
   ALL_ARTWORKS,
+  type ArtworkItem,
   createInitialMotionController,
-  getAdjacentArtworkWall,
+  getAdjacentStop,
+  isDoorwayWall,
   ROOM_STRIDE,
   ROOMS,
   roomToGlobalWall,
-  snapToValidArtworkWall,
+  snapToValidStop,
   TOTAL_ARTWORKS,
   TOTAL_ROOMS,
   useMuseumStore,
@@ -20,6 +21,7 @@ import { Archway } from './Archway';
 import { Artwork } from './Artwork';
 import { CameraRig } from './CameraRig';
 import { CurvedWall } from './CurvedWall';
+import { CustomCursor } from './CustomCursor';
 import { Pillar } from './Pillar';
 
 const RoomPrewarmer: React.FC<{ roomIndex: number }> = ({ roomIndex }) => {
@@ -40,14 +42,19 @@ export const Scene: React.FC = () => {
 
   const activeGlobalWall = useMuseumStore((s) => s.activeGlobalWall);
   const hoveredWork = useMuseumStore((s) => s.hoveredWork);
+  const hoveredPortal = useMuseumStore((s) => s.hoveredPortal);
+  const inspectedWork = useMuseumStore((s) => s.inspectedWork);
   const isMoving = useMuseumStore((s) => s.isMoving);
   const jumpFadeActive = useMuseumStore((s) => s.jumpFadeActive);
 
   const setHoveredWork = useMuseumStore((s) => s.setHoveredWork);
+  const setHoveredPortal = useMuseumStore((s) => s.setHoveredPortal);
+  const setInspectedWork = useMuseumStore((s) => s.setInspectedWork);
   const triggerReducedSnap = useMuseumStore((s) => s.triggerReducedSnap);
 
   const roomIndex = Math.floor(activeGlobalWall / ROOM_STRIDE);
   const localWallIndex = activeGlobalWall % ROOM_STRIDE;
+  const atDoorway = isDoorwayWall(activeGlobalWall);
 
   const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
@@ -79,7 +86,7 @@ export const Scene: React.FC = () => {
     }
     const timer = window.setTimeout(() => {
       setLabelsVisible(true);
-    }, 140);
+    }, 130);
     return () => window.clearTimeout(timer);
   }, [isMoving]);
 
@@ -88,8 +95,8 @@ export const Scene: React.FC = () => {
     {
       wallRadius: { value: 15, min: 11, max: 24, step: 0.5 },
       wallBayArc: { value: 0.55, min: 0.44, max: 0.66, step: 0.01 },
-      smoothTime: { value: 0.34, min: 0.22, max: 0.6, step: 0.01 },
-      maxWallsPerSec: { value: 2.0, min: 1.0, max: 2.4, step: 0.05 },
+      smoothTime: { value: 0.30, min: 0.18, max: 0.55, step: 0.01 },
+      maxWallsPerSec: { value: 2.2, min: 1.0, max: 2.8, step: 0.05 },
     }
   );
 
@@ -105,13 +112,14 @@ export const Scene: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!hoveredWork) {
+    if (!hoveredWork && !inspectedWork) {
       hoveredAngleRef.current = null;
     }
-  }, [hoveredWork]);
+  }, [hoveredWork, inspectedWork]);
 
   const requestStep = useCallback(
     (delta: -1 | 1) => {
+      setInspectedWork(null);
       if (settleTimerRef.current !== null) {
         window.clearTimeout(settleTimerRef.current);
         settleTimerRef.current = null;
@@ -119,18 +127,18 @@ export const Scene: React.FC = () => {
 
       const m = motionRef.current;
       const baseWall = m.mode === 'tween' || m.mode === 'settle' ? m.targetWall : m.position;
-      const nextWall = getAdjacentArtworkWall(baseWall, delta);
+      const nextStop = getAdjacentStop(baseWall, delta);
 
       if (reducedMotion) {
-        m.position = nextWall;
-        m.targetWall = nextWall;
+        m.position = nextStop;
+        m.targetWall = nextStop;
         m.velocity = 0;
         m.mode = 'idle';
-        triggerReducedSnap(nextWall);
+        triggerReducedSnap(nextStop);
         return;
       }
 
-      if (Math.abs(nextWall - m.position) < 0.01) return;
+      if (Math.abs(nextStop - m.position) < 0.01) return;
 
       if (
         m.mode === 'tween' &&
@@ -139,24 +147,23 @@ export const Scene: React.FC = () => {
       ) {
         m.mode = 'cruise';
         m.cruiseDir = delta;
-        m.cruiseElapsed = 0.28;
-        m.targetWall = nextWall;
+        m.cruiseElapsed = 0.25;
+        m.targetWall = nextStop;
 
         settleTimerRef.current = window.setTimeout(() => {
-          m.targetWall = snapToValidArtworkWall(m.position + delta * 0.4, delta);
+          m.targetWall = snapToValidStop(m.position + delta * 0.28);
           m.mode = 'settle';
-        }, 300);
+        }, 260);
         return;
       }
 
-      const span = Math.abs(nextWall - m.position);
       m.mode = 'tween';
       m.tweenStartWall = m.position;
-      m.targetWall = nextWall;
+      m.targetWall = nextStop;
       m.tweenElapsed = 0;
-      m.tweenDuration = span > 1.4 ? 1.55 : 0.78;
+      m.tweenDuration = 0.76;
     },
-    [reducedMotion, triggerReducedSnap]
+    [reducedMotion, setInspectedWork, triggerReducedSnap]
   );
 
   const requestGoToWall = useCallback(
@@ -166,11 +173,11 @@ export const Scene: React.FC = () => {
         settleTimerRef.current = null;
       }
 
-      const target = snapToValidArtworkWall(destinationWall);
+      const target = snapToValidStop(destinationWall);
       const m = motionRef.current;
       const dist = Math.abs(target - m.position);
 
-      if (reducedMotion || dist > 2.5) {
+      if (reducedMotion || dist > 3.2) {
         m.position = target;
         m.targetWall = target;
         m.velocity = 0;
@@ -185,12 +192,28 @@ export const Scene: React.FC = () => {
       m.tweenStartWall = m.position;
       m.targetWall = target;
       m.tweenElapsed = 0;
-      m.tweenDuration = dist > 1.4 ? 1.55 : 0.78;
+      m.tweenDuration = dist > 1.4 ? 1.15 : 0.76;
     },
     [reducedMotion, triggerReducedSnap]
   );
 
-  // Forward momentum projection so a gentle trackpad swipe walks cleanly to the next bay
+  /** Clicking an artwork centers its bay first, or dollies smoothly into Sanctuary Focus if already centered */
+  const handleArtworkClick = useCallback(
+    (work: ArtworkItem) => {
+      if (inspectedWork?.id === work.id) {
+        setInspectedWork(null);
+        return;
+      }
+      if (Math.abs(work.globalWall - activeGlobalWall) > 0.2) {
+        setInspectedWork(null);
+        requestGoToWall(work.globalWall);
+      } else {
+        setInspectedWork(work);
+      }
+    },
+    [activeGlobalWall, inspectedWork, requestGoToWall, setInspectedWork]
+  );
+
   const schedulePostGlideSettle = useCallback(() => {
     if (settleTimerRef.current !== null) {
       window.clearTimeout(settleTimerRef.current);
@@ -198,13 +221,12 @@ export const Scene: React.FC = () => {
     settleTimerRef.current = window.setTimeout(() => {
       const m = motionRef.current;
       if (m.mode === 'glide') {
-        const bias = Math.sign(m.velocity || m.glideInputVel);
         m.glideInputVel = 0;
-        m.targetWall = snapToValidArtworkWall(m.position + m.velocity * 0.44, bias);
+        m.targetWall = snapToValidStop(m.position + m.velocity * 0.28);
         m.mode = 'settle';
       }
       settleTimerRef.current = null;
-    }, 150);
+    }, 200);
   }, []);
 
   useEffect(() => {
@@ -216,13 +238,17 @@ export const Scene: React.FC = () => {
       const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (Math.abs(rawDelta) < 0.4) return;
 
+      if (useMuseumStore.getState().inspectedWork) {
+        setInspectedWork(null);
+      }
+
       if (reducedMotion) {
         requestStep(rawDelta > 0 ? 1 : -1);
         return;
       }
 
       const m = motionRef.current;
-      const scale = e.deltaMode === 1 ? 0.36 : 0.022;
+      const scale = e.deltaMode === 1 ? 0.44 : 0.036;
       const impulse = rawDelta * scale;
 
       if (m.mode !== 'glide') {
@@ -232,7 +258,7 @@ export const Scene: React.FC = () => {
 
       m.glideInputVel = Math.max(
         -maxWallsPerSec,
-        Math.min(maxWallsPerSec, m.glideInputVel * 0.86 + impulse)
+        Math.min(maxWallsPerSec, m.glideInputVel * 0.90 + impulse)
       );
 
       schedulePostGlideSettle();
@@ -243,7 +269,7 @@ export const Scene: React.FC = () => {
       el.removeEventListener('wheel', onWheel);
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
-  }, [maxWallsPerSec, reducedMotion, requestStep, schedulePostGlideSettle]);
+  }, [maxWallsPerSec, reducedMotion, requestStep, schedulePostGlideSettle, setInspectedWork]);
 
   useEffect(() => {
     let heldDir: -1 | 1 | null = null;
@@ -255,17 +281,25 @@ export const Scene: React.FC = () => {
         holdPromoteTimer = null;
       }
       if (heldDir !== null) {
-        const dir = heldDir;
         heldDir = null;
         const m = motionRef.current;
         if (m.mode === 'cruise') {
-          m.targetWall = snapToValidArtworkWall(m.position + dir * 0.32, dir);
+          m.targetWall = snapToValidStop(m.position + m.velocity * 0.24);
           m.mode = 'settle';
         }
       }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInspectedWork(null);
+        return;
+      }
+      if (e.key === 'Enter' && isDoorwayWall(useMuseumStore.getState().activeGlobalWall)) {
+        e.preventDefault();
+        requestStep(1);
+        return;
+      }
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
       if (e.repeat) return;
@@ -304,7 +338,7 @@ export const Scene: React.FC = () => {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', releaseKey);
     };
-  }, [reducedMotion, requestStep]);
+  }, [reducedMotion, requestStep, setInspectedWork]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
@@ -321,12 +355,14 @@ export const Scene: React.FC = () => {
     drag.lastX = e.clientX;
     drag.lastTime = now;
 
-    if (reducedMotion) return;
+    if (reducedMotion || Math.abs(dx) < 1) return;
+
+    if (inspectedWork) setInspectedWork(null);
 
     const m = motionRef.current;
     m.mode = 'glide';
-    const dragVel = -dx / 230 / dt;
-    m.glideInputVel = Math.max(-maxWallsPerSec, Math.min(maxWallsPerSec, dragVel * 0.78));
+    const dragVel = -dx / 190 / dt;
+    m.glideInputVel = Math.max(-maxWallsPerSec, Math.min(maxWallsPerSec, dragVel * 0.92));
   };
 
   const handlePointerUp = () => {
@@ -336,6 +372,7 @@ export const Scene: React.FC = () => {
   };
 
   const roomMeta = ROOMS[roomIndex] ?? ROOMS[0];
+  const nextRoomMeta = atDoorway ? ROOMS[roomIndex + 1] : null;
 
   const windowedWorks = useMemo(
     () => ALL_ARTWORKS.filter((w) => Math.abs(w.globalWall - activeGlobalWall) <= 3),
@@ -344,13 +381,10 @@ export const Scene: React.FC = () => {
 
   const visiblePillars = useMemo(() => {
     const edges = new Set<number>();
-    const isDoorwayIndex = (bayIdx: number) =>
-      bayIdx >= 0 && bayIdx % ROOM_STRIDE === WALLS_PER_ROOM;
-
     for (let w = activeGlobalWall - 2; w <= activeGlobalWall + 2; w++) {
-      if (w < 0 || isDoorwayIndex(w)) continue;
-      if (!isDoorwayIndex(w - 1)) edges.add(w - 0.5);
-      if (!isDoorwayIndex(w + 1)) edges.add(w + 0.5);
+      if (w < 0 || isDoorwayWall(w)) continue;
+      if (!isDoorwayWall(w - 1)) edges.add(w - 0.5);
+      if (!isDoorwayWall(w + 1)) edges.add(w + 0.5);
     }
     return Array.from(edges);
   }, [activeGlobalWall]);
@@ -374,20 +408,19 @@ export const Scene: React.FC = () => {
     () => activeWallWorks.find((w) => w.slotInWall === 1) ?? activeWallWorks[0],
     [activeWallWorks]
   );
-  const displayWork = hoveredWork ?? centerWork;
+  const displayWork = inspectedWork ?? hoveredWork ?? centerWork;
 
-  const hasNextRoom = roomIndex < TOTAL_ROOMS - 1;
-  const hasPrevRoom = roomIndex > 0;
-  const isAtRoomEnd = localWallIndex === WALLS_PER_ROOM - 1 && hasNextRoom;
-  const isAtRoomStart = localWallIndex === 0 && hasPrevRoom;
+  const nextButtonLabel = atDoorway && nextRoomMeta
+    ? `Enter ${nextRoomMeta.title.split('·')[0].trim()} →`
+    : localWallIndex === WALLS_PER_ROOM - 1 && roomIndex < TOTAL_ROOMS - 1
+      ? 'To Entrance →'
+      : 'Next wall →';
 
-  const nextButtonLabel = isAtRoomEnd
-    ? `Next room · ${ROOMS[roomIndex + 1].era} →`
-    : 'Next wall →';
-
-  const prevButtonLabel = isAtRoomStart
-    ? `← Prev room · ${ROOMS[roomIndex - 1].era}`
-    : '← Prev wall';
+  const prevButtonLabel = atDoorway
+    ? `← Back to ${roomMeta.title.split('·')[0].trim()}`
+    : localWallIndex === 0 && roomIndex > 0
+      ? '← To Entrance'
+      : '← Prev wall';
 
   return (
     <div
@@ -397,15 +430,21 @@ export const Scene: React.FC = () => {
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
       style={{
-     position: 'fixed',
-     inset: 0,
-     width: '100dvw',
-     height: '100dvh',
-     overflow: 'hidden',
-     background: '#2D241C',
-     cursor: 'none',
-   }}
+        position: 'fixed',
+        inset: 0,
+        width: '100dvw',
+        height: '100dvh',
+        overflow: 'hidden',
+        background: '#2D2218',
+        cursor: 'none',
+      }}
     >
+      <CustomCursor
+        isHoveringArtwork={Boolean(hoveredWork)}
+        isHoveringPortal={hoveredPortal}
+        isMoving={isMoving}
+      />
+
       <Leva
         hidden={!showDebug}
         collapsed
@@ -423,15 +462,16 @@ export const Scene: React.FC = () => {
         }}
       />
 
-  <CustomCursor isHoveringArtwork={Boolean(hoveredWork)} isMoving={isMoving} />
-
-   <Canvas
-     dpr={[0.85, 1.25]}
-     camera={{ position: [0, 1.5, 6.4], fov: 41, near: 0.1, far: 60 }}
-   >
-        <color attach="background" args={['#3A2E23']} />
-        <hemisphereLight args={['#FFFDF8', '#9C876A', 1.75]} />
-        <directionalLight position={[0, 4.5, 4.5]} intensity={1.15} color="#FFF8EA" />
+      <Canvas
+        dpr={[0.85, 1.25]}
+        camera={{ position: [0, 1.5, 6.4], fov: 41, near: 0.1, far: 60 }}
+        onPointerMissed={() => {
+          if (inspectedWork) setInspectedWork(null);
+        }}
+      >
+        <color attach="background" args={['#241A12']} />
+        <hemisphereLight args={['#FFF8EB', '#6E5840', 1.55]} />
+        <directionalLight position={[1.8, 4.4, 4.2]} intensity={1.15} color="#FFF3DC" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
@@ -439,6 +479,8 @@ export const Scene: React.FC = () => {
           motionRef={motionRef}
           springWallRef={springWallRef}
           doorwayLightDipRef={doorwayLightDipRef}
+          wallRadius={wallRadius}
+          wallBayArc={wallBayArc}
           smoothTime={smoothTime}
           maxWallsPerSec={maxWallsPerSec}
         />
@@ -472,9 +514,11 @@ export const Scene: React.FC = () => {
             wallBayArc={wallBayArc}
             isWallActive={work.globalWall === activeGlobalWall && !isMoving}
             isHovered={hoveredWork?.id === work.id && !isMoving}
+            isInspected={inspectedWork?.id === work.id}
+            hasFocusedWork={Boolean(inspectedWork || hoveredWork)}
             labelsVisible={labelsVisible}
             onHover={(h) => setHoveredWork(h ? work : null)}
-            onSelectWall={() => requestGoToWall(work.globalWall)}
+            onClickArtwork={() => handleArtworkClick(work)}
           />
         ))}
 
@@ -487,18 +531,18 @@ export const Scene: React.FC = () => {
             wallBayArc={wallBayArc}
             nextRoomTitle={ROOMS[nextRoomIndex].title}
             nextRoomEra={ROOMS[nextRoomIndex].era}
-            labelsVisible={labelsVisible}
+            onHoverPortal={(h) => setHoveredPortal(h)}
             onEnter={() => requestStep(1)}
           />
         ))}
 
         <ContactShadows
           position={[0, -0.56, 1.5]}
-          opacity={0.4}
+          opacity={0.42}
           scale={20}
           blur={2.5}
           far={4}
-          color="#1C140E"
+          color="#1A120B"
         />
       </Canvas>
 
@@ -507,7 +551,7 @@ export const Scene: React.FC = () => {
         style={{
           position: 'fixed',
           inset: 0,
-          backgroundColor: '#2D241C',
+          backgroundColor: '#2D2218',
           opacity: jumpFadeActive ? 0.92 : 0,
           pointerEvents: 'none',
           transition: 'opacity 125ms ease-out',
@@ -515,6 +559,7 @@ export const Scene: React.FC = () => {
         }}
       />
 
+      {/* Top Orientation Badge */}
       <div
         style={{
           position: 'fixed',
@@ -527,15 +572,48 @@ export const Scene: React.FC = () => {
           fontFamily: 'Georgia, serif',
           fontSize: '12.5px',
           color: '#2D251B',
-          opacity: 0.92,
+          opacity: 0.94,
         }}
       >
-        <strong>{roomMeta.title}</strong> · {roomMeta.era} — Bay {localWallIndex + 1} of{' '}
-        {WALLS_PER_ROOM}
+        {atDoorway && nextRoomMeta ? (
+          <>
+            <strong>Gallery Threshold</strong> · {roomMeta.title.split('·')[0].trim()} →{' '}
+            {nextRoomMeta.title.split('·')[0].trim()}
+          </>
+        ) : (
+          <>
+            <strong>{roomMeta.title}</strong> · {roomMeta.era} — Bay {localWallIndex + 1} of{' '}
+            {WALLS_PER_ROOM}
+          </>
+        )}
         {showDebug ? ` · Scale: ${TOTAL_ARTWORKS} works` : ''}
       </div>
 
-      {displayWork && (
+      {/* Exit Artwork Focus Button when zoomed into a painting */}
+      {inspectedWork && (
+        <button
+          type="button"
+          onClick={() => setInspectedWork(null)}
+          style={{
+            position: 'fixed',
+            top: 18,
+            right: 22,
+            zIndex: 10,
+            background: '#2D2218',
+            color: '#FBF4E8',
+            border: '1px solid rgba(223, 196, 134, 0.45)',
+            padding: '7px 14px',
+            fontFamily: 'Georgia, serif',
+            fontSize: '12px',
+            cursor: 'pointer',
+          }}
+        >
+          ← Return to Wall (Esc)
+        </button>
+      )}
+
+      {/* Bottom Navigation & Caption Bar (adapts cleanly for Doorway Threshold vs Artwork Bay) */}
+      {(displayWork || atDoorway) && (
         <div
           style={{
             position: 'fixed',
@@ -580,29 +658,44 @@ export const Scene: React.FC = () => {
                 transition: `opacity ${labelsVisible ? 240 : 120}ms ease-out`,
               }}
             >
-              <div
-                style={{
-                  fontSize: '13.5px',
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {displayWork.title}
-              </div>
-              <div
-                style={{
-                  fontSize: '11.5px',
-                  fontStyle: 'italic',
-                  color: '#685B4A',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {displayWork.artist}, {displayWork.year} · {displayWork.museum}
-              </div>
+              {atDoorway && nextRoomMeta ? (
+                <>
+                  <div style={{ fontSize: '13.5px', fontWeight: 600 }}>
+                    Entrance · {nextRoomMeta.title}
+                  </div>
+                  <div style={{ fontSize: '11.5px', fontStyle: 'italic', color: '#685B4A' }}>
+                    {nextRoomMeta.era} · Click archway or press → to step inside
+                  </div>
+                </>
+              ) : (
+                displayWork && (
+                  <>
+                    <div
+                      style={{
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {displayWork.title}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '11.5px',
+                        fontStyle: 'italic',
+                        color: '#685B4A',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {displayWork.artist}, {displayWork.year} · {displayWork.museum}
+                    </div>
+                  </>
+                )
+              )}
             </div>
 
             <button
@@ -610,7 +703,8 @@ export const Scene: React.FC = () => {
               onClick={() => requestStep(1)}
               disabled={roomIndex === TOTAL_ROOMS - 1 && localWallIndex === WALLS_PER_ROOM - 1}
               style={{
-                background: 'none',
+                background: atDoorway ? '#2D2218' : 'none',
+                color: atDoorway ? '#FBF4E8' : 'inherit',
                 border: '1px solid rgba(62,53,40,0.28)',
                 padding: '4px 10px',
                 cursor: 'pointer',
