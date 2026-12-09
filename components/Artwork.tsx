@@ -44,12 +44,38 @@ const CONTACT_SHADOW_FRAG = `
 
   void main() {
     vec2 p = abs(vUv - 0.5) * 2.0;
-    vec2 q = max(p - vec2(0.78, 0.78), 0.0);
-    float dist = length(q) / 0.22;
-    float alpha = exp(-dist * dist * 4.8) * uShadowOpacity;
-    gl_FragColor = vec4(0.14, 0.10, 0.06, alpha);
+    vec2 q = max(p - vec2(0.76, 0.76), 0.0);
+    float dist = length(q) / 0.24;
+    float alpha = exp(-dist * dist * 4.5) * uShadowOpacity;
+    gl_FragColor = vec4(0.08, 0.06, 0.04, alpha);
   }
 `;
+
+const iiifUrlCache = new Map<string, string>();
+
+async function resolveOpenAccessArtworkUrl(work: ArtworkItem): Promise<string | null> {
+  const cacheKey = `${work.title}::${work.artist}`;
+  const cached = iiifUrlCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const query = `${work.title} ${work.artist}`;
+    const url = `https://api.artic.edu/api/v1/artworks/search?q=${encodeURIComponent(
+      query
+    )}&query[term][is_public_domain]=true&fields=id,title,image_id&limit=3`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hit = Array.isArray(data?.data) ? data.data.find((d: { image_id?: string }) => d.image_id) : null;
+    if (!hit?.image_id) return null;
+
+    const iiifUrl = `https://www.artic.edu/iiif/2/${hit.image_id}/full/843,/0/default.jpg`;
+    iiifUrlCache.set(cacheKey, iiifUrl);
+    return iiifUrl;
+  } catch {
+    return null;
+  }
+}
 
 export const Artwork: React.FC<ArtworkProps> = ({
   work,
@@ -83,39 +109,52 @@ export const Artwork: React.FC<ArtworkProps> = ({
   const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
   useEffect(() => {
-    if (!work.imageUrl) {
-      setTexture(null);
-      return;
-    }
-
     let cancelled = false;
     let loadedTex: THREE.Texture | null = null;
     const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin('anonymous');
 
-    loader.load(
-      work.imageUrl,
-      (tex) => {
-        if (cancelled) {
-          tex.dispose();
-          return;
+    const loadUrl = (url: string, onFail?: () => void) => {
+      loader.load(
+        url,
+        (tex) => {
+          if (cancelled) {
+            tex.dispose();
+            return;
+          }
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          tex.needsUpdate = true;
+          loadedTex = tex;
+          setTexture(tex);
+        },
+        undefined,
+        () => {
+          if (!cancelled && onFail) onFail();
         }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        tex.needsUpdate = true;
-        loadedTex = tex;
-        setTexture(tex);
-      },
-      undefined,
-      () => {
-        if (!cancelled) setTexture(null);
+      );
+    };
+
+    const fallbackToApi = async () => {
+      const apiUrl = await resolveOpenAccessArtworkUrl(work);
+      if (!cancelled && apiUrl) {
+        loadUrl(apiUrl);
       }
-    );
+    };
+
+    if (work.imageUrl) {
+      loadUrl(work.imageUrl, () => {
+        void fallbackToApi();
+      });
+    } else {
+      void fallbackToApi();
+    }
 
     return () => {
       cancelled = true;
       if (loadedTex) loadedTex.dispose();
     };
-  }, [work.imageUrl]);
+  }, [work]);
 
   const isCenterSlot = work.slotInWall === 1;
   const maxHeight = isCenterSlot ? 1.50 : 1.36;
@@ -128,12 +167,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
     height = width / work.aspectRatio;
   }
 
-  // Clean frameless stretched canvas depth
-  const canvasDepth = 0.028;
+  const canvasDepth = 0.032;
 
   const shadowUniforms = useMemo(
     () => ({
-      uShadowOpacity: { value: 0.36 },
+      uShadowOpacity: { value: 0.44 },
     }),
     []
   );
@@ -162,17 +200,17 @@ export const Artwork: React.FC<ArtworkProps> = ({
     group.scale.set(scaleRef.current, scaleRef.current, 1);
 
     const isHero = isHovered || isInspected;
-    const targetBrightness = hasFocusedWork && !isHero ? 0.78 : 1.0;
+    const targetBrightness = hasFocusedWork && !isHero ? 0.76 : 1.0;
     brightnessRef.current +=
       (targetBrightness - brightnessRef.current) * (1 - Math.exp(-dt * 10));
     if (canvasMatRef.current) {
       const b = brightnessRef.current;
-      canvasMatRef.current.color.setRGB(b * 0.45, b * 0.45, b * 0.45);
-      canvasMatRef.current.emissiveIntensity = b * 0.74;
+      canvasMatRef.current.color.setRGB(b * 0.42, b * 0.42, b * 0.42);
+      canvasMatRef.current.emissiveIntensity = b * 0.78;
     }
 
     if (shadowMatRef.current) {
-      const targetShadow = isHero ? 0.54 : 0.34;
+      const targetShadow = isHero ? 0.62 : 0.42;
       shadowMatRef.current.uniforms.uShadowOpacity.value +=
         (targetShadow - shadowMatRef.current.uniforms.uShadowOpacity.value) *
         (1 - Math.exp(-dt * 10));
@@ -210,9 +248,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onClickArtwork();
       }}
     >
-      {/* Soft feathered drop-shadow behind the stretched canvas */}
-      <mesh position={[0, -0.016, -0.005]}>
-        <planeGeometry args={[width * 1.15, height * 1.15]} />
+      {/* Ambient Occlusion & Contact Drop-Shadow behind the stretched canvas */}
+      <mesh position={[0, -0.018, -0.005]}>
+        <planeGeometry args={[width * 1.18, height * 1.18]} />
         <shaderMaterial
           ref={shadowMatRef}
           uniforms={shadowUniforms}
@@ -223,13 +261,13 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* Stretched Gallery-Wrap Canvas Side Return (gives physical 2.8cm depth without a frame) */}
-      <mesh position={[0, 0, canvasDepth * 0.48]}>
+      {/* 3D Gallery-Wrap Stretcher Bar Depth */}
+      <mesh position={[0, 0, canvasDepth * 0.48]} castShadow>
         <boxGeometry args={[width, height, canvasDepth * 0.96]} />
-        <meshStandardMaterial color="#3B2E22" roughness={0.78} />
+        <meshStandardMaterial color="#32261B" roughness={0.78} />
       </mesh>
 
-      {/* Crisp Frameless Oil Painting Surface with Woven-Linen Sheen */}
+      {/* Crisp Frameless Oil Painting Surface with Woven-Linen Normal Sheen */}
       <mesh position={[0, 0, canvasDepth + 0.002]}>
         <planeGeometry args={[width, height]} />
         {texture ? (
@@ -239,10 +277,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
             map={texture}
             emissiveMap={texture}
             emissive="#FFFFFF"
-            emissiveIntensity={0.74}
+            emissiveIntensity={0.78}
             normalMap={canvasWeave.normalMap}
             normalScale={new THREE.Vector2(0.16, 0.16)}
-            roughness={0.58}
+            roughness={0.56}
             metalness={0.03}
             toneMapped={false}
           />
@@ -251,20 +289,20 @@ export const Artwork: React.FC<ArtworkProps> = ({
             ref={canvasMatRef}
             color={work.toneHex}
             emissive={work.toneHex}
-            emissiveIntensity={0.74}
+            emissiveIntensity={0.78}
             roughness={0.65}
             toneMapped={false}
           />
         )}
       </mesh>
 
-      {/* Direct Etched Serif Wall Label */}
+      {/* Luminous Archival-Parchment Etched Wall Label */}
       <Text
         ref={titleTextRef}
         font={SERIF_FONT_URL}
         position={[0, labelY, 0.025]}
         fontSize={0.05}
-        color={isHovered ? '#231A11' : '#33281D'}
+        color={isHovered ? '#FFFDF8' : '#EFE6D5'}
         fillOpacity={labelsVisible ? 1 : 0}
         anchorX="center"
         anchorY="top"
@@ -278,8 +316,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
         font={SERIF_FONT_URL}
         position={[0, labelY - 0.064, 0.025]}
         fontSize={0.042}
-        color="#524333"
-        fillOpacity={labelsVisible ? 0.88 : 0}
+        color="#C9BBA2"
+        fillOpacity={labelsVisible ? 0.92 : 0}
         anchorX="center"
         anchorY="top"
         maxWidth={width + 0.16}

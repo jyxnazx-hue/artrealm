@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { createMarblePilasterMaps } from './classicalMaterials';
+import { createArchitecturalStoneMaps } from './classicalMaterials';
 
 interface PillarProps {
   globalBayEdge: number;
@@ -18,11 +18,11 @@ export const Pillar: React.FC<PillarProps> = ({
   wallBayArc,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const marbleMaps = useMemo(() => createMarblePilasterMaps(), []);
+  const stoneMaps = useMemo(() => createArchitecturalStoneMaps(), []);
 
   useEffect(() => {
-    return () => marbleMaps.dispose();
-  }, [marbleMaps]);
+    return () => stoneMaps.dispose();
+  }, [stoneMaps]);
 
   useFrame(() => {
     const group = groupRef.current;
@@ -34,7 +34,7 @@ export const Pillar: React.FC<PillarProps> = ({
     group.visible = Math.abs(bayOffset) <= 2.1;
     if (!group.visible) return;
 
-    const r = wallRadius - 0.14;
+    const r = wallRadius - 0.13;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
     group.position.y = 1.5;
@@ -43,66 +43,58 @@ export const Pillar: React.FC<PillarProps> = ({
 
   return (
     <group ref={groupRef}>
-      {/* Main cream-veined marble pilaster shaft */}
+      {/* Subtle wall contact AO shadow behind pilaster */}
+      <mesh position={[0, -0.02, -0.058]}>
+        <planeGeometry args={[0.38, 3.85]} />
+        <meshBasicMaterial color="#1A150E" transparent opacity={0.34} depthWrite={false} />
+      </mesh>
+
+      {/* Main 3D Architectural Pilaster Shaft */}
       <mesh position={[0, -0.02, 0.04]} castShadow receiveShadow>
-        <boxGeometry args={[0.32, 3.48, 0.22]} />
+        <boxGeometry args={[0.28, 3.48, 0.20]} />
         <meshStandardMaterial
-          map={marbleMaps.albedoMap}
-          normalMap={marbleMaps.normalMap}
-          normalScale={new THREE.Vector2(0.4, 0.4)}
-          roughness={0.74}
-          color="#F3ECE0"
+          map={stoneMaps.albedoMap}
+          normalMap={stoneMaps.normalMap}
+          normalScale={new THREE.Vector2(0.55, 0.55)}
+          roughness={0.76}
+          color="#968569"
         />
       </mesh>
 
-      {/* 4 Classical vertical fluting channels */}
-      {[-0.09, -0.03, 0.03, 0.09].map((fx, i) => (
-        <mesh key={i} position={[fx, -0.02, 0.153]}>
-          <boxGeometry args={[0.024, 3.08, 0.008]} />
-          <meshStandardMaterial
-            map={marbleMaps.albedoMap}
-            color="#D4C5AE"
-            roughness={0.82}
-          />
+      {/* 3D Recessed Vertical Fluting Channels */}
+      {[-0.075, -0.025, 0.025, 0.075].map((fx, i) => (
+        <mesh key={i} position={[fx, -0.02, 0.143]}>
+          <boxGeometry args={[0.02, 3.08, 0.008]} />
+          <meshStandardMaterial map={stoneMaps.albedoMap} color="#6E604A" roughness={0.84} />
         </mesh>
       ))}
 
-      {/* Burnished Antique-Gold Corinthian/Ionic Capital */}
+      {/* 3D Stepped Capital & Burnished Gold Astragal */}
       <mesh position={[0, 1.73, 0.05]}>
-        <boxGeometry args={[0.36, 0.026, 0.25]} />
-        <meshStandardMaterial color="#C8A662" roughness={0.38} metalness={0.62} />
+        <boxGeometry args={[0.32, 0.024, 0.23]} />
+        <meshStandardMaterial color="#B89656" roughness={0.4} metalness={0.56} />
       </mesh>
       <mesh position={[0, 1.81, 0.06]}>
-        <boxGeometry args={[0.42, 0.11, 0.29]} />
-        <meshStandardMaterial color="#DFC078" roughness={0.36} metalness={0.65} />
+        <boxGeometry args={[0.38, 0.10, 0.27]} />
+        <meshStandardMaterial color="#CFAF6E" roughness={0.38} metalness={0.6} />
       </mesh>
-      {([-1, 1] as const).map((side) => (
-        <mesh
-          key={side}
-          position={[side * 0.19, 1.83, 0.18]}
-          rotation={[Math.PI * 0.5, 0, 0]}
-        >
-          <cylinderGeometry args={[0.04, 0.04, 0.05, 16]} />
-          <meshStandardMaterial color="#E6C882" roughness={0.34} metalness={0.68} />
-        </mesh>
-      ))}
-      <mesh position={[0, 1.92, 0.07]}>
-        <boxGeometry args={[0.48, 0.10, 0.34]} />
-        <meshStandardMaterial map={marbleMaps.albedoMap} color="#F7F0E4" roughness={0.72} />
+      <mesh position={[0, 1.91, 0.07]}>
+        <boxGeometry args={[0.44, 0.09, 0.31]} />
+        <meshStandardMaterial map={stoneMaps.albedoMap} color="#A69577" roughness={0.74} />
       </mesh>
 
-      {/* Stepped Cream & Sienna Marble Dado Base Plinth */}
+      {/* 3D Stepped Attic Base Plinth */}
       <mesh position={[0, -1.78, 0.05]}>
-        <boxGeometry args={[0.37, 0.07, 0.26]} />
-        <meshStandardMaterial map={marbleMaps.albedoMap} color="#EAE0CE" roughness={0.76} />
+        <boxGeometry args={[0.33, 0.07, 0.24]} />
+        <meshStandardMaterial map={stoneMaps.albedoMap} color="#827359" roughness={0.78} />
       </mesh>
       <mesh position={[0, -1.87, 0.06]}>
-        <boxGeometry args={[0.43, 0.10, 0.30]} />
-        <meshStandardMaterial map={marbleMaps.albedoMap} color="#D8C2A2" roughness={0.8} />
+        <boxGeometry args={[0.39, 0.10, 0.28]} />
+        <meshStandardMaterial map={stoneMaps.albedoMap} color="#6C5F49" roughness={0.82} />
       </mesh>
       <mesh position={[0, -1.97, 0.07]}>
-        <boxGeometry args={[0.49, 0.11, 0.34]} />
-        <meshStandardMaterial map={marbleMaps.albedoMap} color="#CBB494" roughness={0.82} />
+        <boxGeometry args={[0.45, 0.11, 0.32]} />
+        <meshStandardMaterial map={stoneMaps.albedoMap} color="#544938" roughness={0.84} />
       </mesh>
     </group>
   );
