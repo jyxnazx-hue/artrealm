@@ -197,7 +197,6 @@ export const Scene: React.FC = () => {
     [reducedMotion, triggerReducedSnap]
   );
 
-  /** Clicking an artwork centers its bay first, or dollies smoothly into Sanctuary Focus if already centered */
   const handleArtworkClick = useCallback(
     (work: ArtworkItem) => {
       if (inspectedWork?.id === work.id) {
@@ -435,7 +434,7 @@ export const Scene: React.FC = () => {
         width: '100dvw',
         height: '100dvh',
         overflow: 'hidden',
-        background: '#2D2218',
+        background: '#241D17',
         cursor: 'none',
       }}
     >
@@ -451,7 +450,7 @@ export const Scene: React.FC = () => {
         theme={{
           colors: {
             elevation1: '#362B20',
-            elevation2: '#2D241C',
+            elevation2: '#241D17',
             elevation3: '#4A3B2C',
             accent1: '#C8B08A',
             accent2: '#DFC9A4',
@@ -469,9 +468,9 @@ export const Scene: React.FC = () => {
           if (inspectedWork) setInspectedWork(null);
         }}
       >
-        <color attach="background" args={['#241A12']} />
-        <hemisphereLight args={['#FFF8EB', '#6E5840', 1.55]} />
-        <directionalLight position={[1.8, 4.4, 4.2]} intensity={1.15} color="#FFF3DC" />
+        <color attach="background" args={['#2D241C']} />
+        <hemisphereLight args={['#FFFDF8', '#8A7458', 1.55]} />
+        <directionalLight position={[0, 4.5, 4.5]} intensity={1.0} color="#FFF6E5" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
@@ -538,20 +537,34 @@ export const Scene: React.FC = () => {
 
         <ContactShadows
           position={[0, -0.56, 1.5]}
-          opacity={0.42}
+          opacity={0.38}
           scale={20}
-          blur={2.5}
+          blur={2.6}
           far={4}
-          color="#1A120B"
+          color="#241D17"
         />
       </Canvas>
+
+      {/* Gentle film-grain & edge vignette finish */}
+      {/* Subtle 20% espresso (#1E1510) corner vignette */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          pointerEvents: 'none',
+          zIndex: 7,
+          background:
+            'radial-gradient(ellipse at 50% 48%, rgba(30, 21, 16, 0) 60%, rgba(30, 21, 16, 0.20) 100%)',
+        }}
+      />
 
       <div
         aria-hidden="true"
         style={{
           position: 'fixed',
           inset: 0,
-          backgroundColor: '#2D2218',
+          backgroundColor: '#241D17',
           opacity: jumpFadeActive ? 0.92 : 0,
           pointerEvents: 'none',
           transition: 'opacity 125ms ease-out',
@@ -599,7 +612,7 @@ export const Scene: React.FC = () => {
             top: 18,
             right: 22,
             zIndex: 10,
-            background: '#2D2218',
+            background: '#241D17',
             color: '#FBF4E8',
             border: '1px solid rgba(223, 196, 134, 0.45)',
             padding: '7px 14px',
@@ -612,7 +625,7 @@ export const Scene: React.FC = () => {
         </button>
       )}
 
-      {/* Bottom Navigation & Caption Bar (adapts cleanly for Doorway Threshold vs Artwork Bay) */}
+      {/* Bottom Navigation & Caption Bar */}
       {(displayWork || atDoorway) && (
         <div
           style={{
@@ -703,7 +716,7 @@ export const Scene: React.FC = () => {
               onClick={() => requestStep(1)}
               disabled={roomIndex === TOTAL_ROOMS - 1 && localWallIndex === WALLS_PER_ROOM - 1}
               style={{
-                background: atDoorway ? '#2D2218' : 'none',
+                background: atDoorway ? '#241D17' : 'none',
                 color: atDoorway ? '#FBF4E8' : 'inherit',
                 border: '1px solid rgba(62,53,40,0.28)',
                 padding: '4px 10px',

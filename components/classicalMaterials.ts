@@ -4,24 +4,8 @@ export interface ArchitecturalPBRSet {
   albedoMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
   dispose: () => void;
 }
-
-/**
- * Drop-in paths for Substance 3D Sampler textures & Blender GLB architectural assets.
- * Place exported maps in `public/textures/plaster/` to override procedural PBR maps automatically.
- */
-export const PIPELINE_ASSET_PATHS = {
-  substancePlaster: {
-    albedo: '/textures/plaster/albedo.jpg',
-    normal: '/textures/plaster/normal.jpg',
-    roughness: '/textures/plaster/roughness.jpg',
-    height: '/textures/plaster/height.jpg',
-    ao: '/textures/plaster/ao.jpg',
-  },
-  blenderMouldingsGlb: '/models/gallery-mouldings.glb',
-} as const;
 
 function hash2(x: number, y: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -30,8 +14,8 @@ function hash2(x: number, y: number): number {
 
 function buildNormalFromHeight(
   heightCanvas: HTMLCanvasElement,
-  strength = 1.6,
-  wrapX = true
+  strength = 1.1,
+  wrap = true
 ): HTMLCanvasElement {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
@@ -45,8 +29,8 @@ function buildNormalFromHeight(
   const dst = out.data;
 
   const sample = (x: number, y: number) => {
-    const cx = wrapX ? (x + w) % w : Math.max(0, Math.min(w - 1, x));
-    const cy = Math.max(0, Math.min(h - 1, y));
+    const cx = wrap ? (x + w) % w : Math.max(0, Math.min(w - 1, x));
+    const cy = wrap ? (y + h) % h : Math.max(0, Math.min(h - 1, y));
     return src[(cy * w + cx) * 4] / 255;
   };
 
@@ -79,263 +63,238 @@ function buildNormalFromHeight(
 }
 
 /**
- * Pure mineral Venetian lime-plaster PBR maps (Height, Tangent Normal, Roughness, and Base Albedo).
- * Designed to pair with the GLSL fBm painterly plaster shader or Substance 3D Sampler overrides.
+ * Fine 1-2px mineral plaster grain texture (3-5% multiply variation, zero blobs or stone blotches).
  */
-export function createPlasterPBRMaps(): ArchitecturalPBRSet {
-  const size = 512;
-
-  const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = size;
-  albedoCanvas.height = size;
-  const aCtx = albedoCanvas.getContext('2d')!;
-
-  const heightCanvas = document.createElement('canvas');
-  heightCanvas.width = size;
-  heightCanvas.height = size;
-  const hCtx = heightCanvas.getContext('2d')!;
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext('2d')!;
-
-  aCtx.fillStyle = '#8C8578';
-  aCtx.fillRect(0, 0, size, size);
-
-  hCtx.fillStyle = '#808080';
-  hCtx.fillRect(0, 0, size, size);
-
-  // Matte chalky lime plaster (0.86) with burnished trowel variation
-  rCtx.fillStyle = '#DCDCDC';
-  rCtx.fillRect(0, 0, size, size);
-
-  // 1. Hand-troweled mineral plaster undulations (height + roughness variation)
-  for (let i = 0; i < 260; i++) {
-    const cx = hash2(i, 1.9) * size;
-    const cy = hash2(i, 5.3) * size;
-    const rx = 18 + hash2(i, 8.7) * 68;
-    const ry = 10 + hash2(i, 12.1) * 36;
-    const rot = (hash2(i, 16.4) - 0.5) * 0.9;
-    const raised = i % 2 === 0;
-
-    hCtx.save();
-    hCtx.translate(cx, cy);
-    hCtx.rotate(rot);
-    hCtx.scale(rx, ry);
-    const hg = hCtx.createRadialGradient(0, 0, 0.08, 0, 0, 1);
-    hg.addColorStop(0, raised ? 'rgba(154,154,154,0.34)' : 'rgba(104,104,104,0.34)');
-    hg.addColorStop(1, 'rgba(128,128,128,0)');
-    hCtx.fillStyle = hg;
-    hCtx.beginPath();
-    hCtx.arc(0, 0, 1, 0, Math.PI * 2);
-    hCtx.fill();
-    hCtx.restore();
-
-    rCtx.save();
-    rCtx.translate(cx, cy);
-    rCtx.rotate(rot);
-    rCtx.scale(rx, ry);
-    const rg = rCtx.createRadialGradient(0, 0, 0.08, 0, 0, 1);
-    rg.addColorStop(0, raised ? 'rgba(192,192,192,0.28)' : 'rgba(242,242,242,0.28)');
-    rg.addColorStop(1, 'rgba(220,220,220,0)');
-    rCtx.fillStyle = rg;
-    rCtx.beginPath();
-    rCtx.arc(0, 0, 1, 0, Math.PI * 2);
-    rCtx.fill();
-    rCtx.restore();
-  }
-
-  // 2. Subtle hairline lime-plaster craquelure in height & normal map
-  hCtx.strokeStyle = 'rgba(72, 72, 72, 0.35)';
-  hCtx.lineWidth = 0.85;
-  for (let c = 0; c < 36; c++) {
-    let px = hash2(c, 21.3) * size;
-    let py = hash2(c, 27.9) * size;
-    hCtx.beginPath();
-    hCtx.moveTo(px, py);
-    for (let s = 0; s < 6; s++) {
-      px += (hash2(c * 7 + s, 3.1) - 0.5) * 34;
-      py += (hash2(c * 7 + s, 9.7) - 0.4) * 32;
-      hCtx.lineTo(px, py);
-    }
-    hCtx.stroke();
-  }
-
-  // 3. Fine mineral aggregate pitting
-  const hData = hCtx.getImageData(0, 0, size, size);
-  const hd = hData.data;
-  for (let i = 0; i < hd.length; i += 4) {
-    const grain = ((Math.sin(i * 12.9898) * 43758.5453) % 1) - 0.5;
-    const v = Math.min(255, Math.max(0, hd[i] + grain * 18));
-    hd[i] = v;
-    hd[i + 1] = v;
-    hd[i + 2] = v;
-  }
-  hCtx.putImageData(hData, 0, 0);
-
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.75, true);
-
-  const configure = (canvas: HTMLCanvasElement, srgb = false) => {
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(6, 2.5);
-    tex.anisotropy = 4;
-    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  };
-
-  const albedoMap = configure(albedoCanvas, true);
-  const normalMap = configure(normalCanvas, false);
-  const roughnessMap = configure(roughCanvas, false);
-  const bumpMap = configure(heightCanvas, false);
-
-  return {
-    albedoMap,
-    normalMap,
-    roughnessMap,
-    bumpMap,
-    dispose: () => {
-      albedoMap.dispose();
-      normalMap.dispose();
-      roughnessMap.dispose();
-      bumpMap.dispose();
-    },
-  };
-}
-
-/**
- * Aged Bronze-Walnut & Smoked Limestone PBR maps for 3D architectural mouldings & pilasters.
- */
-export function createArchitecturalStoneMaps(): ArchitecturalPBRSet {
-  const size = 512;
-
-  const albedoCanvas = document.createElement('canvas');
-  albedoCanvas.width = size;
-  albedoCanvas.height = size;
-  const aCtx = albedoCanvas.getContext('2d')!;
-
-  const heightCanvas = document.createElement('canvas');
-  heightCanvas.width = size;
-  heightCanvas.height = size;
-  const hCtx = heightCanvas.getContext('2d')!;
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = size;
-  roughCanvas.height = size;
-  const rCtx = roughCanvas.getContext('2d')!;
-
-  aCtx.fillStyle = '#8F8068';
-  aCtx.fillRect(0, 0, size, size);
-
-  hCtx.fillStyle = '#808080';
-  hCtx.fillRect(0, 0, size, size);
-
-  rCtx.fillStyle = '#C8C8C8';
-  rCtx.fillRect(0, 0, size, size);
-
-  // Subtle horizontal stone/timber grain
-  for (let i = 0; i < 160; i++) {
-    const x = hash2(i, 2.7) * size;
-    const y = hash2(i, 6.1) * size;
-    const len = 32 + hash2(i, 9.3) * 90;
-    aCtx.strokeStyle =
-      i % 2 === 0 ? 'rgba(235, 220, 192, 0.14)' : 'rgba(48, 38, 26, 0.16)';
-    aCtx.lineWidth = 1.2;
-    aCtx.beginPath();
-    aCtx.moveTo(x, y);
-    aCtx.lineTo(x + len, y);
-    aCtx.stroke();
-
-    hCtx.strokeStyle = i % 2 === 0 ? 'rgba(144,144,144,0.3)' : 'rgba(112,112,112,0.3)';
-    hCtx.lineWidth = 1.2;
-    hCtx.beginPath();
-    hCtx.moveTo(x, y);
-    hCtx.lineTo(x + len, y);
-    hCtx.stroke();
-  }
-
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.1, true);
-
-  const configure = (canvas: HTMLCanvasElement, srgb = false) => {
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
-    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  };
-
-  const albedoMap = configure(albedoCanvas, true);
-  const normalMap = configure(normalCanvas, false);
-  const roughnessMap = configure(roughCanvas, false);
-  const bumpMap = configure(heightCanvas, false);
-
-  return {
-    albedoMap,
-    normalMap,
-    roughnessMap,
-    bumpMap,
-    dispose: () => {
-      albedoMap.dispose();
-      normalMap.dispose();
-      roughnessMap.dispose();
-      bumpMap.dispose();
-    },
-  };
-}
-
-/**
- * Woven Linen & Impasto Brushstroke Normal Map for stretched canvases.
- */
-export function createCanvasWeaveMaps(): {
-  normalMap: THREE.CanvasTexture;
-  dispose: () => void;
-} {
+export function createPlasterGrainTexture(): THREE.CanvasTexture {
   const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      // 1-2px scale tileable micro-grain
+      const gx = Math.floor(x / 1.5);
+      const gy = Math.floor(y / 1.5);
+      const n1 = hash2(gx % 170, gy % 170) - 0.5;
+      const n2 = hash2(x, y) - 0.5;
+      const grain = (n1 * 0.65 + n2 * 0.35) * 0.045; // ~4.5% amplitude
+      const v = Math.round(Math.min(255, Math.max(0, (0.98 + grain) * 255)));
+
+      d[idx] = v;
+      d[idx + 1] = v;
+      d[idx + 2] = v;
+      d[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(26, 11);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Wide oak plank floor maps (#5A402B base, 5% contrast plank seams, soft satin sheen).
+ */
+export function createWideOakPlankMaps(): ArchitecturalPBRSet {
+  const size = 256;
+
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext('2d')!;
+
   const heightCanvas = document.createElement('canvas');
   heightCanvas.width = size;
   heightCanvas.height = size;
   const hCtx = heightCanvas.getContext('2d')!;
 
-  hCtx.fillStyle = '#808080';
-  hCtx.fillRect(0, 0, size, size);
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
 
-  for (let y = 0; y < size; y += 4) {
-    hCtx.fillStyle = y % 8 === 0 ? 'rgba(146,146,146,0.42)' : 'rgba(110,110,110,0.42)';
-    hCtx.fillRect(0, y, size, 2);
-  }
-  for (let x = 0; x < size; x += 4) {
-    hCtx.fillStyle = x % 8 === 0 ? 'rgba(146,146,146,0.34)' : 'rgba(110,110,110,0.34)';
-    hCtx.fillRect(x, 0, 2, size);
+  const aImg = aCtx.createImageData(size, size);
+  const hImg = hCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+
+  const ad = aImg.data;
+  const hd = hImg.data;
+  const rd = rImg.data;
+
+  // 4 wide planks per 256px tile
+  const plankWidth = 64;
+  const plankLength = 128;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const plankCol = Math.floor(x / plankWidth);
+      const localX = x % plankWidth;
+      const stagger = (plankCol % 2) * (plankLength * 0.5);
+      const staggeredY = (y + stagger) % size;
+      const plankRow = Math.floor(staggeredY / plankLength);
+      const localY = staggeredY % plankLength;
+
+      const plankId = plankCol * 17 + plankRow * 7;
+      const toneShift = (hash2(plankId, 3.1) - 0.5) * 0.035;
+
+      // Subtle longitudinal oak grain
+      const grain =
+        Math.sin((localX * 0.65 + Math.sin(localY * 0.06 + plankId) * 1.4) * 1.2) * 0.015 +
+        (hash2(Math.floor(localX), Math.floor(localY * 0.5)) - 0.5) * 0.015;
+
+      // Plank seams at 5% contrast
+      const isSeam = localX === 0 || localY === 0;
+      const seamFactor = isSeam ? 0.95 : 1.0;
+
+      // Base #5A402B = rgb(90, 64, 43)
+      const mult = (1.0 + toneShift + grain) * seamFactor;
+      const idx = (y * size + x) * 4;
+      ad[idx] = Math.round(Math.min(255, Math.max(0, 90 * mult)));
+      ad[idx + 1] = Math.round(Math.min(255, Math.max(0, 64 * mult)));
+      ad[idx + 2] = Math.round(Math.min(255, Math.max(0, 43 * mult)));
+      ad[idx + 3] = 255;
+
+      const hVal = isSeam ? 112 : Math.round(130 + grain * 180);
+      hd[idx] = hVal;
+      hd[idx + 1] = hVal;
+      hd[idx + 2] = hVal;
+      hd[idx + 3] = 255;
+
+      // Soft satin oak reflection (roughness ~0.42)
+      const rVal = isSeam ? 168 : Math.round(108 + toneShift * 140);
+      rd[idx] = rVal;
+      rd[idx + 1] = rVal;
+      rd[idx + 2] = rVal;
+      rd[idx + 3] = 255;
+    }
   }
 
-  for (let b = 0; b < 42; b++) {
-    const bx = hash2(b, 2.7) * size;
-    const by = hash2(b, 8.3) * size;
-    hCtx.strokeStyle = b % 2 === 0 ? 'rgba(162,162,162,0.32)' : 'rgba(98,98,98,0.32)';
-    hCtx.lineWidth = 5;
-    hCtx.lineCap = 'round';
-    hCtx.beginPath();
-    hCtx.moveTo(bx, by);
-    hCtx.quadraticCurveTo(bx + 18, by - 10, bx + 36, by - 4);
-    hCtx.stroke();
-  }
+  aCtx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.15, true);
-  const normalMap = new THREE.CanvasTexture(normalCanvas);
-  normalMap.wrapS = THREE.RepeatWrapping;
-  normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.set(4, 4);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 0.85, true);
+
+  const configure = (canvas: HTMLCanvasElement, srgb = false) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(7, 7);
+    tex.anisotropy = 4;
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  const albedoMap = configure(albedoCanvas, true);
+  const normalMap = configure(normalCanvas, false);
+  const roughnessMap = configure(roughCanvas, false);
 
   return {
+    albedoMap,
     normalMap,
-    dispose: () => normalMap.dispose(),
+    roughnessMap,
+    dispose: () => {
+      albedoMap.dispose();
+      normalMap.dispose();
+      roughnessMap.dispose();
+    },
   };
 }
 
-export const createGalleryWallMaps = createPlasterPBRMaps;
-export const createMarblePilasterMaps = createArchitecturalStoneMaps;
-export const createLimestoneMaps = createArchitecturalStoneMaps;
-export const createTravertineStoneMaps = createArchitecturalStoneMaps;
+/**
+ * Subtle dark walnut wood grain maps for slim pillars (#3A2A1E).
+ */
+export function createWalnutWoodMaps(): ArchitecturalPBRSet {
+  const size = 256;
+
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext('2d')!;
+
+  const heightCanvas = document.createElement('canvas');
+  heightCanvas.width = size;
+  heightCanvas.height = size;
+  const hCtx = heightCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const aImg = aCtx.createImageData(size, size);
+  const hImg = hCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+
+  const ad = aImg.data;
+  const hd = hImg.data;
+  const rd = rImg.data;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const grain =
+        Math.sin(x * 0.45 + Math.sin(y * 0.03) * 1.5) * 0.03 +
+        (hash2(x, Math.floor(y * 0.5)) - 0.5) * 0.025;
+      const mult = 1.0 + grain;
+
+      // #3A2A1E = rgb(58, 42, 30)
+      ad[idx] = Math.round(Math.min(255, Math.max(0, 58 * mult)));
+      ad[idx + 1] = Math.round(Math.min(255, Math.max(0, 42 * mult)));
+      ad[idx + 2] = Math.round(Math.min(255, Math.max(0, 30 * mult)));
+      ad[idx + 3] = 255;
+
+      const hVal = Math.round(128 + grain * 140);
+      hd[idx] = hVal;
+      hd[idx + 1] = hVal;
+      hd[idx + 2] = hVal;
+      hd[idx + 3] = 255;
+
+      rd[idx] = 148;
+      rd[idx + 1] = 148;
+      rd[idx + 2] = 148;
+      rd[idx + 3] = 255;
+    }
+  }
+
+  aCtx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 0.7, true);
+
+  const configure = (canvas: HTMLCanvasElement, srgb = false) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 4);
+    tex.anisotropy = 4;
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  const albedoMap = configure(albedoCanvas, true);
+  const normalMap = configure(normalCanvas, false);
+  const roughnessMap = configure(roughCanvas, false);
+
+  return {
+    albedoMap,
+    normalMap,
+    roughnessMap,
+    dispose: () => {
+      albedoMap.dispose();
+      normalMap.dispose();
+      roughnessMap.dispose();
+    },
+  };
+}

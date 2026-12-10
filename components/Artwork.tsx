@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { type ArtworkItem } from '../store/useMuseumStore';
-import { createCanvasWeaveMaps } from './classicalMaterials';
 
 interface ArtworkProps {
   work: ArtworkItem;
@@ -29,28 +28,6 @@ const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
 const SERIF_FONT_URL =
   'https://cdn.jsdelivr.net/fontsource/fonts/eb-garamond@latest/latin-500-normal.woff';
 
-const CONTACT_SHADOW_VERT = `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const CONTACT_SHADOW_FRAG = `
-  precision mediump float;
-  varying vec2 vUv;
-  uniform float uShadowOpacity;
-
-  void main() {
-    vec2 p = abs(vUv - 0.5) * 2.0;
-    vec2 q = max(p - vec2(0.76, 0.76), 0.0);
-    float dist = length(q) / 0.24;
-    float alpha = exp(-dist * dist * 4.5) * uShadowOpacity;
-    gl_FragColor = vec4(0.08, 0.06, 0.04, alpha);
-  }
-`;
-
 const iiifUrlCache = new Map<string, string>();
 
 async function resolveOpenAccessArtworkUrl(work: ArtworkItem): Promise<string | null> {
@@ -66,7 +43,9 @@ async function resolveOpenAccessArtworkUrl(work: ArtworkItem): Promise<string | 
     const res = await fetch(url);
     if (!res.ok) return null;
     const data = await res.json();
-    const hit = Array.isArray(data?.data) ? data.data.find((d: { image_id?: string }) => d.image_id) : null;
+    const hit = Array.isArray(data?.data)
+      ? data.data.find((d: { image_id?: string }) => d.image_id)
+      : null;
     if (!hit?.image_id) return null;
 
     const iiifUrl = `https://www.artic.edu/iiif/2/${hit.image_id}/full/843,/0/default.jpg`;
@@ -92,17 +71,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
   onClickArtwork,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const canvasMatRef = useRef<THREE.MeshStandardMaterial>(null);
-  const shadowMatRef = useRef<THREE.ShaderMaterial>(null);
+  const canvasMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const titleTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const metaTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
 
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
-  const canvasWeave = useMemo(() => createCanvasWeaveMaps(), []);
-
-  useEffect(() => {
-    return () => canvasWeave.dispose();
-  }, [canvasWeave]);
 
   const scaleRef = useRef(1);
   const brightnessRef = useRef(1);
@@ -157,8 +130,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
   }, [work]);
 
   const isCenterSlot = work.slotInWall === 1;
-  const maxHeight = isCenterSlot ? 1.50 : 1.36;
-  const maxWidth = isCenterSlot ? 1.90 : 1.72;
+  const maxHeight = isCenterSlot ? 1.46 : 1.32;
+  const maxWidth = isCenterSlot ? 1.86 : 1.68;
 
   let width = maxHeight * work.aspectRatio;
   let height = maxHeight;
@@ -167,14 +140,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
     height = width / work.aspectRatio;
   }
 
-  const canvasDepth = 0.032;
-
-  const shadowUniforms = useMemo(
-    () => ({
-      uShadowOpacity: { value: 0.44 },
-    }),
-    []
-  );
+  // Dark walnut/bronze museum frame + warm cream inner mat (from Screenshot 2026-12-07 095521)
+  const frameBorder = 0.055;
+  const matBorder = 0.036;
 
   useFrame((_, delta) => {
     const group = groupRef.current;
@@ -188,32 +156,24 @@ export const Artwork: React.FC<ArtworkProps> = ({
       hoveredAngleRef.current = theta;
     }
 
-    const liftZ = isInspected ? 0.15 : isHovered ? 0.09 : 0;
-    const r = wallRadius - 0.12 - liftZ;
+    const liftZ = isInspected ? 0.14 : isHovered ? 0.09 : 0;
+    const r = wallRadius - 0.11 - liftZ;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
     group.position.y = 1.54;
     group.rotation.y = -theta;
 
-    const targetScale = isInspected ? 1.06 : isHovered ? 1.045 : isWallActive ? 1.0 : 0.95;
+    const targetScale = isInspected ? 1.06 : isHovered ? 1.05 : isWallActive ? 1.0 : 0.94;
     scaleRef.current += (targetScale - scaleRef.current) * (1 - Math.exp(-dt * 10));
     group.scale.set(scaleRef.current, scaleRef.current, 1);
 
     const isHero = isHovered || isInspected;
-    const targetBrightness = hasFocusedWork && !isHero ? 0.76 : 1.0;
+    const targetBrightness = hasFocusedWork && !isHero ? 0.8 : 1.0;
     brightnessRef.current +=
       (targetBrightness - brightnessRef.current) * (1 - Math.exp(-dt * 10));
     if (canvasMatRef.current) {
       const b = brightnessRef.current;
-      canvasMatRef.current.color.setRGB(b * 0.42, b * 0.42, b * 0.42);
-      canvasMatRef.current.emissiveIntensity = b * 0.78;
-    }
-
-    if (shadowMatRef.current) {
-      const targetShadow = isHero ? 0.62 : 0.42;
-      shadowMatRef.current.uniforms.uShadowOpacity.value +=
-        (targetShadow - shadowMatRef.current.uniforms.uShadowOpacity.value) *
-        (1 - Math.exp(-dt * 10));
+      canvasMatRef.current.color.setRGB(b, b, b);
     }
 
     const showLabel = labelsVisible && !isInspected;
@@ -224,12 +184,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
     const op = labelOpacityRef.current;
     if (titleTextRef.current) titleTextRef.current.fillOpacity = op;
-    if (metaTextRef.current) metaTextRef.current.fillOpacity = op * 0.88;
+    if (metaTextRef.current) metaTextRef.current.fillOpacity = op * 0.9;
   });
 
   const shortTitle =
     work.title.length > 36 ? `${work.title.slice(0, 34).trim()}…` : work.title;
-  const labelY = -(height * 0.5 + 0.09);
+  const labelY = -(height * 0.5 + frameBorder + 0.11);
 
   return (
     <group
@@ -248,65 +208,44 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onClickArtwork();
       }}
     >
-      {/* Ambient Occlusion & Contact Drop-Shadow behind the stretched canvas */}
-      <mesh position={[0, -0.018, -0.005]}>
-        <planeGeometry args={[width * 1.18, height * 1.18]} />
-        <shaderMaterial
-          ref={shadowMatRef}
-          uniforms={shadowUniforms}
-          vertexShader={CONTACT_SHADOW_VERT}
-          fragmentShader={CONTACT_SHADOW_FRAG}
-          transparent
-          depthWrite={false}
-        />
+      {/* Dark walnut/bronze museum frame */}
+      <mesh position={[0, 0, 0.02]} castShadow>
+        <boxGeometry args={[width + frameBorder * 2, height + frameBorder * 2, 0.036]} />
+        <meshStandardMaterial color="#362B20" roughness={0.55} metalness={0.15} />
       </mesh>
 
-      {/* 3D Gallery-Wrap Stretcher Bar Depth */}
-      <mesh position={[0, 0, canvasDepth * 0.48]} castShadow>
-        <boxGeometry args={[width, height, canvasDepth * 0.96]} />
-        <meshStandardMaterial color="#32261B" roughness={0.78} />
+      {/* Warm cream archival mat */}
+      <mesh position={[0, 0, 0.04]}>
+        <planeGeometry args={[width + matBorder, height + matBorder]} />
+        <meshBasicMaterial color="#F5EDE0" toneMapped={false} />
       </mesh>
 
-      {/* Crisp Frameless Oil Painting Surface with Woven-Linen Normal Sheen */}
-      <mesh position={[0, 0, canvasDepth + 0.002]}>
+      {/* Unlit crisp artwork surface */}
+      <mesh position={[0, 0, 0.044]}>
         <planeGeometry args={[width, height]} />
         {texture ? (
-          <meshStandardMaterial
+          <meshBasicMaterial
             ref={canvasMatRef}
             key={texture.uuid}
             map={texture}
-            emissiveMap={texture}
-            emissive="#FFFFFF"
-            emissiveIntensity={0.78}
-            normalMap={canvasWeave.normalMap}
-            normalScale={new THREE.Vector2(0.16, 0.16)}
-            roughness={0.56}
-            metalness={0.03}
             toneMapped={false}
           />
         ) : (
-          <meshStandardMaterial
-            ref={canvasMatRef}
-            color={work.toneHex}
-            emissive={work.toneHex}
-            emissiveIntensity={0.78}
-            roughness={0.65}
-            toneMapped={false}
-          />
+          <meshBasicMaterial ref={canvasMatRef} color={work.toneHex} toneMapped={false} />
         )}
       </mesh>
 
-      {/* Luminous Archival-Parchment Etched Wall Label */}
+      {/* Direct etched serif wall typography below frame */}
       <Text
         ref={titleTextRef}
         font={SERIF_FONT_URL}
-        position={[0, labelY, 0.025]}
-        fontSize={0.05}
-        color={isHovered ? '#FFFDF8' : '#EFE6D5'}
+        position={[0, labelY, 0.04]}
+        fontSize={0.052}
+        color={isHovered ? '#1A130C' : '#261D15'}
         fillOpacity={labelsVisible ? 1 : 0}
         anchorX="center"
         anchorY="top"
-        maxWidth={width + 0.16}
+        maxWidth={width + 0.18}
       >
         {shortTitle}
       </Text>
@@ -314,13 +253,13 @@ export const Artwork: React.FC<ArtworkProps> = ({
       <Text
         ref={metaTextRef}
         font={SERIF_FONT_URL}
-        position={[0, labelY - 0.064, 0.025]}
-        fontSize={0.042}
-        color="#C9BBA2"
-        fillOpacity={labelsVisible ? 0.92 : 0}
+        position={[0, labelY - 0.068, 0.04]}
+        fontSize={0.044}
+        color="#3D3124"
+        fillOpacity={labelsVisible ? 0.9 : 0}
         anchorX="center"
         anchorY="top"
-        maxWidth={width + 0.16}
+        maxWidth={width + 0.18}
       >
         {`${work.artist}, ${work.year}`}
       </Text>
