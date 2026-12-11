@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -27,6 +27,29 @@ const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
 
 const SERIF_FONT_URL =
   'https://cdn.jsdelivr.net/fontsource/fonts/eb-garamond@latest/latin-500-normal.woff';
+
+const SHADOW_VERT = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SHADOW_FRAG = `
+  precision mediump float;
+  varying vec2 vUv;
+  uniform float uShadowOpacity;
+
+  void main() {
+    vec2 boxP = abs(vUv - vec2(0.5, 0.486)) * 2.0;
+    vec2 boxQ = max(boxP - vec2(0.74, 0.74), 0.0);
+    float dist = length(boxQ) / 0.16;
+    float underBias = 0.72 + 0.45 * smoothstep(0.35, 0.85, 1.0 - vUv.y);
+    float alpha = exp(-dist * dist * 3.8) * uShadowOpacity * underBias;
+    gl_FragColor = vec4(0.227, 0.165, 0.118, alpha);
+  }
+`;
 
 const iiifUrlCache = new Map<string, string>();
 
@@ -72,6 +95,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
 }) => {
   const groupRef = useRef<THREE.Group>(null);
   const canvasMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const shadowMatRef = useRef<THREE.ShaderMaterial>(null);
+  const cardShadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const cardBgMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const titleTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const metaTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
 
@@ -140,9 +166,28 @@ export const Artwork: React.FC<ArtworkProps> = ({
     height = width / work.aspectRatio;
   }
 
-  // Dark walnut/bronze museum frame + warm cream inner mat (from Screenshot 2026-12-07 095521)
-  const frameBorder = 0.055;
-  const matBorder = 0.036;
+  const matWidth = 0.018;
+  const giltLine = 0.004;
+  const walnutRail = 0.022;
+  const frameDepth = 0.028;
+
+  const matW = width + matWidth * 2;
+  const matH = height + matWidth * 2;
+  const giltW = matW + giltLine * 2;
+  const giltH = matH + giltLine * 2;
+  const outerW = giltW + walnutRail * 2;
+  const outerH = giltH + walnutRail * 2;
+
+  const cardWidth = Math.min(Math.max(width * 0.72, 0.88), 1.24);
+  const cardHeight = 0.175;
+  const cardY = -(outerH * 0.5 + 0.155);
+
+  const shadowUniforms = useMemo(
+    () => ({
+      uShadowOpacity: { value: 0.28 },
+    }),
+    []
+  );
 
   useFrame((_, delta) => {
     const group = groupRef.current;
@@ -163,17 +208,24 @@ export const Artwork: React.FC<ArtworkProps> = ({
     group.position.y = 1.54;
     group.rotation.y = -theta;
 
-    const targetScale = isInspected ? 1.06 : isHovered ? 1.05 : isWallActive ? 1.0 : 0.94;
+    const targetScale = isInspected ? 1.06 : isHovered ? 1.045 : isWallActive ? 1.0 : 0.94;
     scaleRef.current += (targetScale - scaleRef.current) * (1 - Math.exp(-dt * 10));
     group.scale.set(scaleRef.current, scaleRef.current, 1);
 
     const isHero = isHovered || isInspected;
-    const targetBrightness = hasFocusedWork && !isHero ? 0.8 : 1.0;
+    const targetBrightness = hasFocusedWork && !isHero ? 0.82 : 1.0;
     brightnessRef.current +=
       (targetBrightness - brightnessRef.current) * (1 - Math.exp(-dt * 10));
     if (canvasMatRef.current) {
       const b = brightnessRef.current;
       canvasMatRef.current.color.setRGB(b, b, b);
+    }
+
+    if (shadowMatRef.current) {
+      const targetShadow = isHero ? 0.34 : 0.28;
+      shadowMatRef.current.uniforms.uShadowOpacity.value +=
+        (targetShadow - shadowMatRef.current.uniforms.uShadowOpacity.value) *
+        (1 - Math.exp(-dt * 10));
     }
 
     const showLabel = labelsVisible && !isInspected;
@@ -183,13 +235,14 @@ export const Artwork: React.FC<ArtworkProps> = ({
       (targetLabelOp - labelOpacityRef.current) * (1 - Math.exp(-dt * labelRate));
 
     const op = labelOpacityRef.current;
+    if (cardShadowMatRef.current) cardShadowMatRef.current.opacity = op * 0.20;
+    if (cardBgMatRef.current) cardBgMatRef.current.opacity = op * 0.96;
     if (titleTextRef.current) titleTextRef.current.fillOpacity = op;
     if (metaTextRef.current) metaTextRef.current.fillOpacity = op * 0.9;
   });
 
   const shortTitle =
     work.title.length > 36 ? `${work.title.slice(0, 34).trim()}…` : work.title;
-  const labelY = -(height * 0.5 + frameBorder + 0.11);
 
   return (
     <group
@@ -208,20 +261,39 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onClickArtwork();
       }}
     >
-      {/* Dark walnut/bronze museum frame */}
-      <mesh position={[0, 0, 0.02]} castShadow>
-        <boxGeometry args={[width + frameBorder * 2, height + frameBorder * 2, 0.036]} />
-        <meshStandardMaterial color="#362B20" roughness={0.55} metalness={0.15} />
+      {/* Contact shadow under frame (rgba(58, 42, 30, 0.28)) */}
+      <mesh position={[0, -0.012, -0.004]}>
+        <planeGeometry args={[outerW * 1.26, outerH * 1.26]} />
+        <shaderMaterial
+          ref={shadowMatRef}
+          uniforms={shadowUniforms}
+          vertexShader={SHADOW_VERT}
+          fragmentShader={SHADOW_FRAG}
+          transparent
+          depthWrite={false}
+        />
       </mesh>
 
-      {/* Warm cream archival mat */}
-      <mesh position={[0, 0, 0.04]}>
-        <planeGeometry args={[width + matBorder, height + matBorder]} />
-        <meshBasicMaterial color="#F5EDE0" toneMapped={false} />
+      {/* Thin Dark Walnut Frame (#2E2118) */}
+      <mesh position={[0, 0, frameDepth * 0.5]}>
+        <boxGeometry args={[outerW, outerH, frameDepth]} />
+        <meshBasicMaterial color="#2E2118" toneMapped={false} />
       </mesh>
 
-      {/* Unlit crisp artwork surface */}
-      <mesh position={[0, 0, 0.044]}>
+      {/* 1px Inner Gilt Line (#C9A862) */}
+      <mesh position={[0, 0, frameDepth + 0.001]}>
+        <planeGeometry args={[giltW, giltH]} />
+        <meshBasicMaterial color="#C9A862" toneMapped={false} />
+      </mesh>
+
+      {/* 8px Cream Mat (#F2E8D2) */}
+      <mesh position={[0, 0, frameDepth + 0.002]}>
+        <planeGeometry args={[matW, matH]} />
+        <meshBasicMaterial color="#F2E8D2" toneMapped={false} />
+      </mesh>
+
+      {/* Unlit True-Color Artwork Surface */}
+      <mesh position={[0, 0, frameDepth + 0.004]}>
         <planeGeometry args={[width, height]} />
         {texture ? (
           <meshBasicMaterial
@@ -235,34 +307,58 @@ export const Artwork: React.FC<ArtworkProps> = ({
         )}
       </mesh>
 
-      {/* Direct etched serif wall typography below frame */}
-      <Text
-        ref={titleTextRef}
-        font={SERIF_FONT_URL}
-        position={[0, labelY, 0.04]}
-        fontSize={0.052}
-        color={isHovered ? '#1A130C' : '#261D15'}
-        fillOpacity={labelsVisible ? 1 : 0}
-        anchorX="center"
-        anchorY="top"
-        maxWidth={width + 0.18}
-      >
-        {shortTitle}
-      </Text>
+      {/* Cream Label Card (#F2E8D2) with #3A2A1E Serif Text & Contact Shadow */}
+      <group position={[0, cardY, 0.014]}>
+        <mesh position={[0, -0.012, -0.002]}>
+          <planeGeometry args={[cardWidth + 0.022, cardHeight + 0.022]} />
+          <meshBasicMaterial
+            ref={cardShadowMatRef}
+            color="#3A2A1E"
+            transparent
+            opacity={labelsVisible ? 0.20 : 0}
+            depthWrite={false}
+          />
+        </mesh>
 
-      <Text
-        ref={metaTextRef}
-        font={SERIF_FONT_URL}
-        position={[0, labelY - 0.068, 0.04]}
-        fontSize={0.044}
-        color="#3D3124"
-        fillOpacity={labelsVisible ? 0.9 : 0}
-        anchorX="center"
-        anchorY="top"
-        maxWidth={width + 0.18}
-      >
-        {`${work.artist}, ${work.year}`}
-      </Text>
+        <mesh position={[0, 0, 0]}>
+          <planeGeometry args={[cardWidth, cardHeight]} />
+          <meshBasicMaterial
+            ref={cardBgMatRef}
+            color="#F2E8D2"
+            transparent
+            opacity={labelsVisible ? 0.96 : 0}
+            depthWrite={false}
+          />
+        </mesh>
+
+        <Text
+          ref={titleTextRef}
+          font={SERIF_FONT_URL}
+          position={[0, 0.032, 0.004]}
+          fontSize={0.048}
+          color="#3A2A1E"
+          fillOpacity={labelsVisible ? 1 : 0}
+          anchorX="center"
+          anchorY="middle"
+          maxWidth={cardWidth - 0.08}
+        >
+          {shortTitle}
+        </Text>
+
+        <Text
+          ref={metaTextRef}
+          font={SERIF_FONT_URL}
+          position={[0, -0.034, 0.004]}
+          fontSize={0.04}
+          color="#3A2A1E"
+          fillOpacity={labelsVisible ? 0.9 : 0}
+          anchorX="center"
+          anchorY="middle"
+          maxWidth={cardWidth - 0.08}
+        >
+          {`${work.artist}, ${work.year}`}
+        </Text>
+      </group>
     </group>
   );
 };

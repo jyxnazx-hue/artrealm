@@ -20,7 +20,7 @@ import {
 import { Archway } from './Archway';
 import { Artwork } from './Artwork';
 import { CameraRig } from './CameraRig';
-import { CurvedWall } from './CurvedWall';
+import { type ActiveBayReflectionSlot, CurvedWall } from './CurvedWall';
 import { CustomCursor } from './CustomCursor';
 import { Pillar } from './Pillar';
 
@@ -46,6 +46,7 @@ export const Scene: React.FC = () => {
   const inspectedWork = useMuseumStore((s) => s.inspectedWork);
   const isMoving = useMuseumStore((s) => s.isMoving);
   const jumpFadeActive = useMuseumStore((s) => s.jumpFadeActive);
+  const portalDissolve = useMuseumStore((s) => s.portalDissolve);
 
   const setHoveredWork = useMuseumStore((s) => s.setHoveredWork);
   const setHoveredPortal = useMuseumStore((s) => s.setHoveredPortal);
@@ -117,17 +118,58 @@ export const Scene: React.FC = () => {
     }
   }, [hoveredWork, inspectedWork]);
 
+  const startOptionBPortalWalk = useCallback(
+    (startWall: number, destinationWall: number, direction: -1 | 1) => {
+      if (reducedMotion) {
+        const m = motionRef.current;
+        m.position = destinationWall;
+        m.targetWall = destinationWall;
+        m.velocity = 0;
+        m.mode = 'idle';
+        triggerReducedSnap(destinationWall);
+        return;
+      }
+
+      const m = motionRef.current;
+      m.mode = 'portal';
+      m.velocity = 0;
+      m.position = startWall;
+      m.targetWall = destinationWall;
+      m.portal = {
+        active: true,
+        direction,
+        phase: 'approach',
+        elapsed: 0,
+        startWall,
+        destinationWall,
+      };
+    },
+    [reducedMotion, triggerReducedSnap]
+  );
+
   const requestStep = useCallback(
     (delta: -1 | 1) => {
+      const m = motionRef.current;
+      if (m.mode === 'portal' && m.portal.active) return;
+
       setInspectedWork(null);
       if (settleTimerRef.current !== null) {
         window.clearTimeout(settleTimerRef.current);
         settleTimerRef.current = null;
       }
 
-      const m = motionRef.current;
       const baseWall = m.mode === 'tween' || m.mode === 'settle' ? m.targetWall : m.position;
+      const currentStop = snapToValidStop(baseWall);
       const nextStop = getAdjacentStop(baseWall, delta);
+
+      if (Math.abs(nextStop - m.position) < 0.01) return;
+
+      // Option B Threshold Motion: when at threshold stop and entering next room or going back,
+      // execute forward/reverse Z-dolly with zero sideways slide
+      if (isDoorwayWall(currentStop)) {
+        startOptionBPortalWalk(currentStop, nextStop, delta);
+        return;
+      }
 
       if (reducedMotion) {
         m.position = nextStop;
@@ -137,8 +179,6 @@ export const Scene: React.FC = () => {
         triggerReducedSnap(nextStop);
         return;
       }
-
-      if (Math.abs(nextStop - m.position) < 0.01) return;
 
       if (
         m.mode === 'tween' &&
@@ -163,18 +203,20 @@ export const Scene: React.FC = () => {
       m.tweenElapsed = 0;
       m.tweenDuration = 0.76;
     },
-    [reducedMotion, setInspectedWork, triggerReducedSnap]
+    [reducedMotion, setInspectedWork, startOptionBPortalWalk, triggerReducedSnap]
   );
 
   const requestGoToWall = useCallback(
     (destinationWall: number) => {
+      const m = motionRef.current;
+      if (m.mode === 'portal' && m.portal.active) return;
+
       if (settleTimerRef.current !== null) {
         window.clearTimeout(settleTimerRef.current);
         settleTimerRef.current = null;
       }
 
       const target = snapToValidStop(destinationWall);
-      const m = motionRef.current;
       const dist = Math.abs(target - m.position);
 
       if (reducedMotion || dist > 3.2) {
@@ -234,6 +276,9 @@ export const Scene: React.FC = () => {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const m = motionRef.current;
+      if (m.mode === 'portal' && m.portal.active) return;
+
       const rawDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (Math.abs(rawDelta) < 0.4) return;
 
@@ -246,7 +291,6 @@ export const Scene: React.FC = () => {
         return;
       }
 
-      const m = motionRef.current;
       const scale = e.deltaMode === 1 ? 0.44 : 0.036;
       const impulse = rawDelta * scale;
 
@@ -290,6 +334,9 @@ export const Scene: React.FC = () => {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const m = motionRef.current;
+      if (m.mode === 'portal' && m.portal.active) return;
+
       if (e.key === 'Escape') {
         setInspectedWork(null);
         return;
@@ -310,11 +357,11 @@ export const Scene: React.FC = () => {
       requestStep(dir);
 
       holdPromoteTimer = window.setTimeout(() => {
-        if (heldDir === dir && !reducedMotion) {
-          const m = motionRef.current;
-          m.mode = 'cruise';
-          m.cruiseDir = dir;
-          m.cruiseElapsed = 0.24;
+        if (heldDir === dir && !reducedMotion && motionRef.current.mode !== 'portal') {
+          const mc = motionRef.current;
+          mc.mode = 'cruise';
+          mc.cruiseDir = dir;
+          mc.cruiseElapsed = 0.24;
         }
       }, 240);
     };
@@ -341,12 +388,14 @@ export const Scene: React.FC = () => {
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
+    if (motionRef.current.mode === 'portal') return;
     dragStateRef.current = { active: true, lastX: e.clientX, lastTime: performance.now() };
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     const drag = dragStateRef.current;
     if (!drag.active) return;
+    if (motionRef.current.mode === 'portal') return;
 
     const now = performance.now();
     const dt = Math.max(0.008, (now - drag.lastTime) / 1000);
@@ -403,6 +452,29 @@ export const Scene: React.FC = () => {
     () => ALL_ARTWORKS.filter((w) => w.globalWall === activeGlobalWall),
     [activeGlobalWall]
   );
+
+  const activeWallReflectionSlots: ActiveBayReflectionSlot[] = useMemo(
+    () =>
+      activeWallWorks.map((work) => {
+        const isCenter = work.slotInWall === 1;
+        const maxH = isCenter ? 1.46 : 1.32;
+        const maxW = isCenter ? 1.86 : 1.68;
+        let width = maxH * work.aspectRatio;
+        let height = maxH;
+        if (width > maxW) {
+          width = maxW;
+          height = width / work.aspectRatio;
+        }
+        return {
+          slotInWall: work.slotInWall,
+          width,
+          height,
+          toneHex: work.toneHex,
+        };
+      }),
+    [activeWallWorks]
+  );
+
   const centerWork = useMemo(
     () => activeWallWorks.find((w) => w.slotInWall === 1) ?? activeWallWorks[0],
     [activeWallWorks]
@@ -434,7 +506,7 @@ export const Scene: React.FC = () => {
         width: '100dvw',
         height: '100dvh',
         overflow: 'hidden',
-        background: '#241D17',
+        background: '#1E1510',
         cursor: 'none',
       }}
     >
@@ -468,9 +540,9 @@ export const Scene: React.FC = () => {
           if (inspectedWork) setInspectedWork(null);
         }}
       >
-        <color attach="background" args={['#2D241C']} />
-        <hemisphereLight args={['#FFFDF8', '#8A7458', 1.55]} />
-        <directionalLight position={[0, 4.5, 4.5]} intensity={1.0} color="#FFF6E5" />
+        <color attach="background" args={['#1E1510']} />
+        <hemisphereLight args={['#FFF4E0', '#3A2A1E', 0.95]} />
+        <directionalLight position={[-3.4, 5.2, 4.4]} intensity={0.45} color="#FFE6BF" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
@@ -486,10 +558,13 @@ export const Scene: React.FC = () => {
 
         <CurvedWall
           wallRadius={wallRadius}
+          wallBayArc={wallBayArc}
           roomIndex={roomIndex}
           springPosRef={springWallRef}
           hoveredAngleRef={hoveredAngleRef}
           doorwayLightDipRef={doorwayLightDipRef}
+          activeWallSlots={activeWallReflectionSlots}
+          isDoorwayBay={atDoorway}
         />
 
         {visiblePillars.map((edge) => (
@@ -537,37 +612,23 @@ export const Scene: React.FC = () => {
 
         <ContactShadows
           position={[0, -0.56, 1.5]}
-          opacity={0.38}
+          opacity={0.34}
           scale={20}
           blur={2.6}
           far={4}
-          color="#241D17"
+          color="#241911"
         />
       </Canvas>
 
-      {/* Gentle film-grain & edge vignette finish */}
-      {/* Subtle 20% espresso (#1E1510) corner vignette */}
+      {/* 150ms Warm Threshold Dissolve Veil for Option B Portal Crossing */}
       <div
         aria-hidden="true"
         style={{
           position: 'fixed',
           inset: 0,
+          backgroundColor: '#F0E3C4',
+          opacity: jumpFadeActive ? 0.92 : portalDissolve,
           pointerEvents: 'none',
-          zIndex: 7,
-          background:
-            'radial-gradient(ellipse at 50% 48%, rgba(30, 21, 16, 0) 60%, rgba(30, 21, 16, 0.20) 100%)',
-        }}
-      />
-
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: '#241D17',
-          opacity: jumpFadeActive ? 0.92 : 0,
-          pointerEvents: 'none',
-          transition: 'opacity 125ms ease-out',
           zIndex: 8,
         }}
       />
@@ -612,7 +673,7 @@ export const Scene: React.FC = () => {
             top: 18,
             right: 22,
             zIndex: 10,
-            background: '#241D17',
+            background: '#2D251B',
             color: '#FBF4E8',
             border: '1px solid rgba(223, 196, 134, 0.45)',
             padding: '7px 14px',
@@ -716,7 +777,7 @@ export const Scene: React.FC = () => {
               onClick={() => requestStep(1)}
               disabled={roomIndex === TOTAL_ROOMS - 1 && localWallIndex === WALLS_PER_ROOM - 1}
               style={{
-                background: atDoorway ? '#241D17' : 'none',
+                background: atDoorway ? '#2D251B' : 'none',
                 color: atDoorway ? '#FBF4E8' : 'inherit',
                 border: '1px solid rgba(62,53,40,0.28)',
                 padding: '4px 10px',

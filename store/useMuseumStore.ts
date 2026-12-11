@@ -47,12 +47,12 @@ const FALLBACK_SEEDS: {
   toneHex: string;
   glowHex: string;
 }[] = [
-  { title: 'Arrival of the Normandy Train, Gare Saint-Lazare', artist: 'Claude Monet', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 4, aspectRatio: 1.33, toneHex: '#8E9AA4', glowHex: '#FFF0D4' },
-  { title: 'Paris Street; Rainy Day', artist: 'Gustave Caillebotte', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 5, aspectRatio: 1.30, toneHex: '#889098', glowHex: '#EFE6D5' },
-  { title: 'Water Lilies', artist: 'Claude Monet', year: 1906, movement: 'High Impressionism', subject: 'Water & Atmosphere', paletteFamily: 'Emerald & Garden', yDepth: 1, aspectRatio: 1.12, toneHex: '#7A9688', glowHex: '#E8F2D8' },
-  { title: 'Two Sisters (On the Terrace)', artist: 'Pierre-Auguste Renoir', year: 1881, movement: 'High Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Coral & Rose', yDepth: 4, aspectRatio: 0.81, toneHex: '#9C8A88', glowHex: '#FFE2B0' },
-  { title: 'The Bedroom', artist: 'Vincent van Gogh', year: 1889, movement: 'Post-Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Sunlit Ochre', yDepth: 3, aspectRatio: 1.26, toneHex: '#8F9AA2', glowHex: '#FFF2D6' },
-  { title: 'A Sunday on La Grande Jatte', artist: 'Georges Seurat', year: 1884, movement: 'Post-Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Emerald & Garden', yDepth: 5, aspectRatio: 1.48, toneHex: '#7F9478', glowHex: '#FFF1D4' },
+  { title: 'Arrival of the Normandy Train, Gare Saint-Lazare', artist: 'Claude Monet', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 4, aspectRatio: 1.33, toneHex: '#8E9AA4', glowHex: '#FFE7B0' },
+  { title: 'Paris Street; Rainy Day', artist: 'Gustave Caillebotte', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 5, aspectRatio: 1.30, toneHex: '#889098', glowHex: '#FFE7B0' },
+  { title: 'Water Lilies', artist: 'Claude Monet', year: 1906, movement: 'High Impressionism', subject: 'Water & Atmosphere', paletteFamily: 'Emerald & Garden', yDepth: 1, aspectRatio: 1.12, toneHex: '#7A9688', glowHex: '#FFE7B0' },
+  { title: 'Two Sisters (On the Terrace)', artist: 'Pierre-Auguste Renoir', year: 1881, movement: 'High Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Coral & Rose', yDepth: 4, aspectRatio: 0.81, toneHex: '#9C8A88', glowHex: '#FFE7B0' },
+  { title: 'The Bedroom', artist: 'Vincent van Gogh', year: 1889, movement: 'Post-Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Sunlit Ochre', yDepth: 3, aspectRatio: 1.26, toneHex: '#8F9AA2', glowHex: '#FFE7B0' },
+  { title: 'A Sunday on La Grande Jatte', artist: 'Georges Seurat', year: 1884, movement: 'Post-Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Emerald & Garden', yDepth: 5, aspectRatio: 1.48, toneHex: '#7F9478', glowHex: '#FFE7B0' },
 ];
 
 export const WORKS_PER_WALL = 3;
@@ -149,7 +149,16 @@ export function getAdjacentStop(currentWall: number, delta: -1 | 1): number {
   return Math.max(0, Math.min(MAX_GLOBAL_WALL, base + delta));
 }
 
-export type MotionMode = 'idle' | 'tween' | 'glide' | 'cruise' | 'settle';
+export type MotionMode = 'idle' | 'tween' | 'glide' | 'cruise' | 'settle' | 'portal';
+
+export interface PortalWalkController {
+  active: boolean;
+  direction: -1 | 1;
+  phase: 'approach' | 'emerge';
+  elapsed: number;
+  startWall: number;
+  destinationWall: number;
+}
 
 export interface MotionController {
   mode: MotionMode;
@@ -162,6 +171,7 @@ export interface MotionController {
   glideInputVel: number;
   cruiseDir: -1 | 0 | 1;
   cruiseElapsed: number;
+  portal: PortalWalkController;
 }
 
 export function createInitialMotionController(initialWall = 0): MotionController {
@@ -176,6 +186,14 @@ export function createInitialMotionController(initialWall = 0): MotionController
     glideInputVel: 0,
     cruiseDir: 0,
     cruiseElapsed: 0,
+    portal: {
+      active: false,
+      direction: 1,
+      phase: 'approach',
+      elapsed: 0,
+      startWall: initialWall,
+      destinationWall: initialWall,
+    },
   };
 }
 
@@ -186,11 +204,13 @@ export interface MuseumState {
   inspectedWork: ArtworkItem | null;
   isMoving: boolean;
   jumpFadeActive: boolean;
+  portalDissolve: number;
 
   setHoveredWork: (work: ArtworkItem | null) => void;
   setHoveredPortal: (hovered: boolean) => void;
   setInspectedWork: (work: ArtworkItem | null) => void;
   setIsMoving: (moving: boolean) => void;
+  setPortalDissolve: (opacity: number) => void;
   syncActiveWall: (rawPosition: number) => void;
   triggerReducedSnap: (destinationWall: number) => void;
 }
@@ -202,6 +222,7 @@ export const useMuseumStore = create<MuseumState>((set, get) => ({
   inspectedWork: null,
   isMoving: false,
   jumpFadeActive: false,
+  portalDissolve: 0,
 
   setHoveredWork: (work) => set({ hoveredWork: work }),
 
@@ -219,8 +240,15 @@ export const useMuseumStore = create<MuseumState>((set, get) => ({
     }
   },
 
+  setPortalDissolve: (opacity) => {
+    const clamped = Math.max(0, Math.min(1, opacity));
+    if (Math.abs(clamped - get().portalDissolve) > 0.005) {
+      set({ portalDissolve: clamped });
+    }
+  },
+
   syncActiveWall: (rawPosition) => {
-    const validStop = snapToValidStop(rawPosition);
+    const validStop = snapToValidStop(Math.max(0, Math.min(MAX_GLOBAL_WALL, rawPosition)));
     if (validStop !== get().activeGlobalWall) {
       set({ activeGlobalWall: validStop });
     }
