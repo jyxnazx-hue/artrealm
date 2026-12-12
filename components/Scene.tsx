@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { ContactShadows } from '@react-three/drei';
 import { Leva, useControls } from 'leva';
+import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import {
   ALL_ARTWORKS,
   type ArtworkItem,
@@ -20,7 +20,7 @@ import {
 import { Archway } from './Archway';
 import { Artwork } from './Artwork';
 import { CameraRig } from './CameraRig';
-import { type ActiveBayReflectionSlot, CurvedWall } from './CurvedWall';
+import { CurvedWall } from './CurvedWall';
 import { CustomCursor } from './CustomCursor';
 import { Pillar } from './Pillar';
 
@@ -453,28 +453,6 @@ export const Scene: React.FC = () => {
     [activeGlobalWall]
   );
 
-  const activeWallReflectionSlots: ActiveBayReflectionSlot[] = useMemo(
-    () =>
-      activeWallWorks.map((work) => {
-        const isCenter = work.slotInWall === 1;
-        const maxH = isCenter ? 1.46 : 1.32;
-        const maxW = isCenter ? 1.86 : 1.68;
-        let width = maxH * work.aspectRatio;
-        let height = maxH;
-        if (width > maxW) {
-          width = maxW;
-          height = width / work.aspectRatio;
-        }
-        return {
-          slotInWall: work.slotInWall,
-          width,
-          height,
-          toneHex: work.toneHex,
-        };
-      }),
-    [activeWallWorks]
-  );
-
   const centerWork = useMemo(
     () => activeWallWorks.find((w) => w.slotInWall === 1) ?? activeWallWorks[0],
     [activeWallWorks]
@@ -540,9 +518,37 @@ export const Scene: React.FC = () => {
           if (inspectedWork) setInspectedWork(null);
         }}
       >
-        <color attach="background" args={['#1E1510']} />
-        <hemisphereLight args={['#FFF4E0', '#3A2A1E', 0.95]} />
-        <directionalLight position={[-3.4, 5.2, 4.4]} intensity={0.45} color="#FFE6BF" />
+        <color attach="background" args={['#1E1610']} />
+        <hemisphereLight args={['#FFF2DC', '#2A1F16', 0.85]} />
+        <directionalLight position={[-3.2, 5.4, 4.6]} intensity={1.15} color="#FFE4BA" />
+
+        {/* Warm interior museum HDRI environment for metallic gold frames & carved bevels */}
+        <Environment resolution={256} frames={1}>
+          <Lightformer
+            form="rect"
+            intensity={2.2}
+            color="#FFF0D4"
+            scale={[12, 4, 1]}
+            position={[0, 6, 2]}
+            rotation={[Math.PI / 2, 0, 0]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.4}
+            color="#FFE0AE"
+            scale={[6, 8, 1]}
+            position={[-7, 2, 4]}
+            rotation={[0, Math.PI / 3, 0]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={0.9}
+            color="#B89B6E"
+            scale={[10, 6, 1]}
+            position={[7, 1, 3]}
+            rotation={[0, -Math.PI / 3, 0]}
+          />
+        </Environment>
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
@@ -563,8 +569,6 @@ export const Scene: React.FC = () => {
           springPosRef={springWallRef}
           hoveredAngleRef={hoveredAngleRef}
           doorwayLightDipRef={doorwayLightDipRef}
-          activeWallSlots={activeWallReflectionSlots}
-          isDoorwayBay={atDoorway}
         />
 
         {visiblePillars.map((edge) => (
