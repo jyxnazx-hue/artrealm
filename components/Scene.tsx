@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
+import { ContactShadows } from '@react-three/drei';
 import { Leva, useControls } from 'leva';
-import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import {
   ALL_ARTWORKS,
   type ArtworkItem,
@@ -164,8 +164,6 @@ export const Scene: React.FC = () => {
 
       if (Math.abs(nextStop - m.position) < 0.01) return;
 
-      // Option B Threshold Motion: when at threshold stop and entering next room or going back,
-      // execute forward/reverse Z-dolly with zero sideways slide
       if (isDoorwayWall(currentStop)) {
         startOptionBPortalWalk(currentStop, nextStop, delta);
         return;
@@ -484,8 +482,7 @@ export const Scene: React.FC = () => {
         width: '100dvw',
         height: '100dvh',
         overflow: 'hidden',
-        background: '#1E1510',
-        cursor: 'none',
+        background: '#2E2118',
       }}
     >
       <CustomCursor
@@ -511,44 +508,15 @@ export const Scene: React.FC = () => {
         }}
       />
 
+      {/* cursor: none applied ONLY over the WebGL canvas */}
       <Canvas
+        style={{ cursor: 'none' }}
         dpr={[0.85, 1.25]}
-        camera={{ position: [0, 1.5, 6.4], fov: 41, near: 0.1, far: 60 }}
-        onPointerMissed={() => {
-          if (inspectedWork) setInspectedWork(null);
-        }}
+        camera={{ position: [0, 1.5, 6.85], fov: 42.5, near: 0.1, far: 60 }}
       >
-        <color attach="background" args={['#1E1610']} />
-        <hemisphereLight args={['#FFF2DC', '#2A1F16', 0.85]} />
-        <directionalLight position={[-3.2, 5.4, 4.6]} intensity={1.15} color="#FFE4BA" />
-
-        {/* Warm interior museum HDRI environment for metallic gold frames & carved bevels */}
-        <Environment resolution={256} frames={1}>
-          <Lightformer
-            form="rect"
-            intensity={2.2}
-            color="#FFF0D4"
-            scale={[12, 4, 1]}
-            position={[0, 6, 2]}
-            rotation={[Math.PI / 2, 0, 0]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={1.4}
-            color="#FFE0AE"
-            scale={[6, 8, 1]}
-            position={[-7, 2, 4]}
-            rotation={[0, Math.PI / 3, 0]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={0.9}
-            color="#B89B6E"
-            scale={[10, 6, 1]}
-            position={[7, 1, 3]}
-            rotation={[0, -Math.PI / 3, 0]}
-          />
-        </Environment>
+        <color attach="background" args={['#2E2118']} />
+        <hemisphereLight args={['#FFF4E0', '#3A2A1E', 0.95]} />
+        <directionalLight position={[-3.4, 5.2, 4.4]} intensity={0.45} color="#FFE6BF" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
@@ -569,6 +537,7 @@ export const Scene: React.FC = () => {
           springPosRef={springWallRef}
           hoveredAngleRef={hoveredAngleRef}
           doorwayLightDipRef={doorwayLightDipRef}
+          doorwayGlobalWalls={visibleDoorways.map((d) => d.doorwayGlobalWall)}
         />
 
         {visiblePillars.map((edge) => (
@@ -615,16 +584,16 @@ export const Scene: React.FC = () => {
         ))}
 
         <ContactShadows
-          position={[0, -0.56, 1.5]}
-          opacity={0.34}
+          position={[0, -0.32, 1.5]}
+          opacity={0.28}
           scale={20}
           blur={2.6}
           far={4}
-          color="#241911"
+          color="#1E1510"
         />
       </Canvas>
 
-      {/* 150ms Warm Threshold Dissolve Veil for Option B Portal Crossing */}
+      {/* 150ms Warm Threshold Dissolve Veil */}
       <div
         aria-hidden="true"
         style={{
@@ -639,6 +608,7 @@ export const Scene: React.FC = () => {
 
       {/* Top Orientation Badge */}
       <div
+        data-ui="true"
         style={{
           position: 'fixed',
           top: 18,
@@ -667,7 +637,7 @@ export const Scene: React.FC = () => {
         {showDebug ? ` · Scale: ${TOTAL_ARTWORKS} works` : ''}
       </div>
 
-      {/* Exit Artwork Focus Button when zoomed into a painting */}
+      {/* Requirement #8: Cream "Return to Wall (Esc)" button matching Prev/Next */}
       {inspectedWork && (
         <button
           type="button"
@@ -677,12 +647,12 @@ export const Scene: React.FC = () => {
             top: 18,
             right: 22,
             zIndex: 10,
-            background: '#2D251B',
-            color: '#FBF4E8',
-            border: '1px solid rgba(223, 196, 134, 0.45)',
-            padding: '7px 14px',
+            background: '#F7F1E5',
+            color: '#2D251B',
+            border: '1px solid rgba(62, 53, 40, 0.28)',
+            padding: '6px 12px',
             fontFamily: 'Georgia, serif',
-            fontSize: '12px',
+            fontSize: '12.5px',
             cursor: 'pointer',
           }}
         >
@@ -693,6 +663,7 @@ export const Scene: React.FC = () => {
       {/* Bottom Navigation & Caption Bar */}
       {(displayWork || atDoorway) && (
         <div
+          data-ui="true"
           style={{
             position: 'fixed',
             bottom: 18,

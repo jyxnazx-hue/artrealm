@@ -21,6 +21,12 @@ interface CameraRigProps {
   maxWallsPerSec: number;
 }
 
+const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
+  0: -0.172,
+  1: 0,
+  2: 0.172,
+};
+
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -55,6 +61,8 @@ export const CameraRig: React.FC<CameraRigProps> = ({
   motionRef,
   springWallRef,
   doorwayLightDipRef,
+  wallRadius = 15,
+  wallBayArc = 0.55,
   smoothTime,
   maxWallsPerSec,
 }) => {
@@ -75,11 +83,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       state.setPortalDissolve(0);
     }
 
-    // OPTION B THRESHOLD MOTION:
-    // Forward: z 5.4 -> 2.4 (700ms ease-in), FOV 38 -> 34, light dip 15%, 150ms dissolve,
-    // swap room (no sideways slide), then next room fades in with z 8.4 -> 5.4 (800ms ease-out).
-    // Reverse: z 5.4 -> 8.4 (700ms ease-in), FOV 38 -> 34, light dip 15%, 150ms dissolve,
-    // swap room (no sideways slide), then previous room fades in with z 2.4 -> 5.4 (800ms ease-out).
+    // Option B Threshold Motion: forward/reverse Z-dolly with zero sideways slide
     if (m.mode === 'portal' && m.portal.active) {
       m.portal.elapsed += dt;
       m.velocity = 0;
@@ -91,11 +95,10 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       const emergeEndZ = 5.4;
 
       if (m.portal.phase === 'approach') {
-        const dur = 0.7; // 700 ms
+        const dur = 0.7;
         const t = Math.min(1, m.portal.elapsed / dur);
-        const easeIn = t * t * (2 - t * 0.4) / 1.6;
+        const easeIn = (t * t * (2 - t * 0.4)) / 1.6;
 
-        // Strictly centered on arch — zero lateral/sideways slide
         m.position = m.portal.startWall;
         springWallRef.current = m.portal.startWall;
 
@@ -111,8 +114,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
 
         doorwayLightDipRef.current = 0.15 * easeIn;
 
-        // 150 ms dissolve across the threshold (550 ms -> 700 ms)
-        const dissolveT = smoothstep(0.55, 0.70, m.portal.elapsed);
+        const dissolveT = smoothstep(0.55, 0.7, m.portal.elapsed);
         state.setPortalDissolve(dissolveT);
         state.setIsMoving(true);
 
@@ -135,7 +137,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       }
 
       if (m.portal.phase === 'emerge') {
-        const dur = 0.8; // 800 ms
+        const dur = 0.8;
         const t = Math.min(1, m.portal.elapsed / dur);
         const easeOut = 1 - Math.pow(1 - t, 3);
 
@@ -176,7 +178,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
     const distToDoorway = Math.abs(m.position - nearestDoorway);
     const doorwayBell = 1 - smoothstep(0.0, 0.85, distToDoorway);
 
-    // 1. DISCRETE STEP TWEEN
+    // 1. Discrete step tween
     if (m.mode === 'tween') {
       const prevPos = m.position;
       m.tweenElapsed = Math.min(m.tweenDuration, m.tweenElapsed + dt);
@@ -193,7 +195,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       }
     }
 
-    // 2. CONTINUOUS TRACKPAD / WHEEL / DRAG GLIDE
+    // 2. Continuous trackpad / wheel / drag glide
     else if (m.mode === 'glide') {
       const doorwayFactor = 1 - 0.35 * doorwayBell;
       const targetVel = THREE.MathUtils.clamp(
@@ -215,7 +217,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       }
     }
 
-    // 3. CHAINED CRUISE
+    // 3. Chained cruise
     else if (m.mode === 'cruise') {
       m.cruiseElapsed += dt;
       const easeIn = smoothstep(0.0, 0.28, m.cruiseElapsed);
@@ -234,7 +236,7 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       }
     }
 
-    // 4. POST-GLIDE / POST-CRUISE SMOOTHDAMP SETTLE
+    // 4. Post-glide / post-cruise settle
     else if (m.mode === 'settle') {
       const dist = m.targetWall - m.position;
       if (Math.abs(dist) > 0.0012 || Math.abs(m.velocity) > 0.004) {
@@ -271,14 +273,30 @@ export const CameraRig: React.FC<CameraRigProps> = ({
     state.setIsMoving(movingNow);
     state.syncActiveWall(snapToValidStop(m.position));
 
-    // At the threshold stop, camera centers cleanly on the arch at z = 5.4, fov = 38
+    // Framing: center on arch at threshold; keep steady z = 6.85 so clicked artworks scale to fill viewport height cleanly
     const atThreshold = isDoorwayWall(state.activeGlobalWall) && !movingNow;
-    const targetZ = atThreshold ? 5.4 : 6.4;
-    const targetFov = atThreshold ? 38 : 41;
-    const targetX = atThreshold ? 0 : pointer.x * 0.14;
-    const targetY = atThreshold ? 1.5 : 1.5 + pointer.y * 0.055;
-    const camDamp = 1 - Math.exp(-8.5 * dt);
+    const inspected = !movingNow ? state.inspectedWork : null;
 
+    let targetX = atThreshold ? 0 : pointer.x * 0.14;
+    let targetY = atThreshold ? 1.5 : 1.5 + pointer.y * 0.055;
+    const targetZ = atThreshold ? 5.4 : 6.85;
+    const targetFov = atThreshold ? 38 : 42.5;
+    let targetLookX = targetX * 0.35;
+    let targetLookY = 1.5;
+
+    if (inspected) {
+      const wallOffset = inspected.globalWall - springWallRef.current;
+      const theta = wallOffset * wallBayArc + SLOT_OFFSETS[inspected.slotInWall];
+      const r = wallRadius - 0.26;
+      const artX = Math.sin(theta) * r;
+
+      targetX = artX * 0.65 + pointer.x * 0.03;
+      targetY = 1.56 + pointer.y * 0.02;
+      targetLookX = artX * 0.92;
+      targetLookY = 1.56;
+    }
+
+    const camDamp = 1 - Math.exp(-8.5 * dt);
     perspCam.position.x += (targetX - perspCam.position.x) * camDamp;
     perspCam.position.y += (targetY - perspCam.position.y) * camDamp;
     perspCam.position.z += (targetZ - perspCam.position.z) * camDamp;
@@ -288,7 +306,9 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       perspCam.updateProjectionMatrix();
     }
 
-    lookAtTarget.current.set(targetX * 0.35, 1.5, 0);
+    lookAtTarget.current.x += (targetLookX - lookAtTarget.current.x) * camDamp;
+    lookAtTarget.current.y += (targetLookY - lookAtTarget.current.y) * camDamp;
+    lookAtTarget.current.z = 0;
     perspCam.lookAt(lookAtTarget.current);
   });
 

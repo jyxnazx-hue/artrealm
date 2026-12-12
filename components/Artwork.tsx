@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { type ArtworkItem } from '../store/useMuseumStore';
-import { useGalleryGlbParts } from './galleryGlb';
+import { createRichGoldFrameMaps } from './classicalMaterials';
 
 interface ArtworkProps {
   work: ArtworkItem;
@@ -43,14 +43,78 @@ const SHADOW_FRAG = `
   uniform float uShadowOpacity;
 
   void main() {
-    vec2 boxP = abs(vUv - vec2(0.51, 0.482)) * 2.0;
-    vec2 boxQ = max(boxP - vec2(0.72, 0.72), 0.0);
+    vec2 boxP = abs(vUv - vec2(0.515, 0.48)) * 2.0;
+    vec2 boxQ = max(boxP - vec2(0.71, 0.71), 0.0);
     float dist = length(boxQ) / 0.18;
-    float underBias = 0.70 + 0.50 * smoothstep(0.32, 0.88, 1.0 - vUv.y);
-    float alpha = exp(-dist * dist * 3.6) * uShadowOpacity * underBias;
-    gl_FragColor = vec4(0.11, 0.08, 0.05, alpha);
+    float underBias = 0.68 + 0.52 * smoothstep(0.30, 0.88, 1.0 - vUv.y);
+    float alpha = exp(-dist * dist * 3.5) * uShadowOpacity * underBias;
+    gl_FragColor = vec4(0.14, 0.10, 0.06, alpha);
   }
 `;
+
+function createMiteredFrameGeometry(
+  innerW: number,
+  innerH: number,
+  steps: [number, number][]
+): THREE.BufferGeometry {
+  const hw = innerW * 0.5;
+  const hh = innerH * 0.5;
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+
+  const pushTri = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number]
+  ) => {
+    positions.push(...p0, ...p1, ...p2);
+    uvs.push(...uv0, ...uv1, ...uv2);
+  };
+
+  for (let k = 0; k < steps.length - 1; k++) {
+    const [d0, z0] = steps[k];
+    const [d1, z1] = steps[k + 1];
+
+    const v0 = k / (steps.length - 1);
+    const v1 = (k + 1) / (steps.length - 1);
+
+    const inCorners: [number, number, number][] = [
+      [-hw - d0, -hh - d0, z0],
+      [hw + d0, -hh - d0, z0],
+      [hw + d0, hh + d0, z0],
+      [-hw - d0, hh + d0, z0],
+    ];
+
+    const outCorners: [number, number, number][] = [
+      [-hw - d1, -hh - d1, z1],
+      [hw + d1, -hh - d1, z1],
+      [hw + d1, hh + d1, z1],
+      [-hw - d1, hh + d1, z1],
+    ];
+
+    for (let s = 0; s < 4; s++) {
+      const n = (s + 1) % 4;
+      const a = inCorners[s];
+      const b = inCorners[n];
+      const c = outCorners[n];
+      const d = outCorners[s];
+
+      const sideLen = s % 2 === 0 ? innerW + d1 * 2 : innerH + d1 * 2;
+      pushTri(a, d, c, [0, v0], [0, v1], [sideLen, v1]);
+      pushTri(a, c, b, [0, v0], [sideLen, v1], [sideLen, v0]);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
 
 const iiifUrlCache = new Map<string, string>();
 
@@ -103,7 +167,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
   const metaTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
 
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
-  const glbParts = useGalleryGlbParts();
+  const goldMaps = useMemo(() => createRichGoldFrameMaps(), []);
+
+  useEffect(() => {
+    return () => goldMaps.dispose();
+  }, [goldMaps]);
 
   const scaleRef = useRef(1);
   const brightnessRef = useRef(1);
@@ -168,50 +236,40 @@ export const Artwork: React.FC<ArtworkProps> = ({
     height = width / work.aspectRatio;
   }
 
-  const railThickness = 0.095;
-  const outerW = width + railThickness * 2;
-  const outerH = height + railThickness * 2;
+  // Clean, continuous 45°-mitered stepped antique-gold museum frame (image_73c1c4.png)
+  const rabbetGap = 0.008;
+  const railWidth = 0.092;
+  const outerW = width + (rabbetGap + railWidth) * 2;
+  const outerH = height + (rabbetGap + railWidth) * 2;
 
-  // Clone Blender SteppedGoldFrameKit rails & corner rosette bosses
-  const framePieces = useMemo(() => {
-    const kit = glbParts?.steppedGoldFrameKit;
-    if (!kit) return null;
+  const { goldMoldingGeo, darkOuterGeo } = useMemo(() => {
+    const inW = width + rabbetGap * 2;
+    const inH = height + rabbetGap * 2;
 
-    const createRail = () => {
-      const g = new THREE.Group();
-      for (const name of [
-        'FrameRailH_Outer',
-        'FrameRailH_GoldCove',
-        'FrameRailH_InnerGilt',
-        'FrameRailH_Rabbet',
-      ]) {
-        const part = kit.getObjectByName(name);
-        if (part) g.add(part.clone(true));
-      }
-      return g;
+    const goldGeo = createMiteredFrameGeometry(inW, inH, [
+      [0.0, 0.036],
+      [0.014, 0.048],
+      [0.026, 0.042],
+      [0.060, 0.060],
+      [0.076, 0.070],
+      [0.084, 0.054],
+    ]);
+
+    const outerGeo = createMiteredFrameGeometry(inW, inH, [
+      [0.082, 0.056],
+      [0.092, 0.064],
+      [0.092, 0.0],
+    ]);
+
+    return { goldMoldingGeo: goldGeo, darkOuterGeo: outerGeo };
+  }, [width, height]);
+
+  useEffect(() => {
+    return () => {
+      goldMoldingGeo.dispose();
+      darkOuterGeo.dispose();
     };
-
-    const createCorner = () => {
-      const g = new THREE.Group();
-      for (const name of [
-        'FrameCorner_Outer',
-        'FrameCorner_GoldBoss',
-        'FrameCorner_CenterLeaf',
-      ]) {
-        const part = kit.getObjectByName(name);
-        if (part) g.add(part.clone(true));
-      }
-      return g;
-    };
-
-    return {
-      topRail: createRail(),
-      bottomRail: createRail(),
-      leftRail: createRail(),
-      rightRail: createRail(),
-      corners: [createCorner(), createCorner(), createCorner(), createCorner()],
-    };
-  }, [glbParts]);
+  }, [goldMoldingGeo, darkOuterGeo]);
 
   const cardWidth = Math.min(Math.max(width * 0.72, 0.88), 1.24);
   const cardHeight = 0.175;
@@ -219,12 +277,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
   const shadowUniforms = useMemo(
     () => ({
-      uShadowOpacity: { value: 0.48 },
+      uShadowOpacity: { value: 0.44 },
     }),
     []
   );
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     const group = groupRef.current;
     if (!group) return;
 
@@ -236,19 +294,28 @@ export const Artwork: React.FC<ArtworkProps> = ({
       hoveredAngleRef.current = theta;
     }
 
-    const liftZ = isInspected ? 0.14 : isHovered ? 0.09 : 0;
-    const r = wallRadius - 0.03 - liftZ;
+    const liftZ = isInspected ? 0.42 : isHovered ? 0.09 : 0;
+    const r = wallRadius - 0.10 - liftZ;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
-    group.position.y = 1.54;
+    group.position.y = isInspected ? 1.56 : 1.54;
     group.rotation.y = -theta;
 
-    const targetScale = isInspected ? 1.06 : isHovered ? 1.045 : isWallActive ? 1.0 : 0.94;
+    // On artwork click (isInspected), fit cleanly to ~78% of viewport height without overflowing top/bottom
+    let targetScale = isHovered ? 1.045 : isWallActive ? 1.0 : 0.94;
+    if (isInspected) {
+      const perspCam = camera as THREE.PerspectiveCamera;
+      const distToCam = Math.max(2.0, perspCam.position.z - group.position.z);
+      const visibleHeightAtArt =
+        2 * distToCam * Math.tan(THREE.MathUtils.degToRad(perspCam.fov * 0.5));
+      targetScale = (visibleHeightAtArt * 0.78) / outerH;
+    }
+
     scaleRef.current += (targetScale - scaleRef.current) * (1 - Math.exp(-dt * 10));
     group.scale.set(scaleRef.current, scaleRef.current, 1);
 
     const isHero = isHovered || isInspected;
-    const targetBrightness = hasFocusedWork && !isHero ? 0.82 : 1.0;
+    const targetBrightness = hasFocusedWork && !isHero ? 0.52 : 1.0;
     brightnessRef.current +=
       (targetBrightness - brightnessRef.current) * (1 - Math.exp(-dt * 10));
     if (canvasMatRef.current) {
@@ -257,7 +324,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
     }
 
     if (shadowMatRef.current) {
-      const targetShadow = isHero ? 0.58 : 0.46;
+      const targetShadow = isHero ? 0.54 : 0.42;
       shadowMatRef.current.uniforms.uShadowOpacity.value +=
         (targetShadow - shadowMatRef.current.uniforms.uShadowOpacity.value) *
         (1 - Math.exp(-dt * 10));
@@ -270,7 +337,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
       (targetLabelOp - labelOpacityRef.current) * (1 - Math.exp(-dt * labelRate));
 
     const op = labelOpacityRef.current;
-    if (cardShadowMatRef.current) cardShadowMatRef.current.opacity = op * 0.28;
+    if (cardShadowMatRef.current) cardShadowMatRef.current.opacity = op * 0.26;
     if (cardBgMatRef.current) cardBgMatRef.current.opacity = op * 0.96;
     if (titleTextRef.current) titleTextRef.current.fillOpacity = op;
     if (metaTextRef.current) metaTextRef.current.fillOpacity = op * 0.9;
@@ -296,8 +363,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onClickArtwork();
       }}
     >
-      {/* Directional wall drop-shadow behind the stepped frame */}
-      <mesh position={[0.015, -0.018, 0.002]}>
+      {/* Directional wall drop-shadow behind the frame */}
+      <mesh position={[0.016, -0.02, -0.002]}>
         <planeGeometry args={[outerW * 1.28, outerH * 1.28]} />
         <shaderMaterial
           ref={shadowMatRef}
@@ -309,68 +376,30 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* Subtle Twin Brass Hanging Rods rising toward upper picture rail (image_48fe6b.jpg) */}
-      {[-width * 0.34, width * 0.34].map((rx, idx) => (
-        <mesh key={`hanging-rod-${idx}`} position={[rx, outerH * 0.5 + 0.68, 0.012]}>
-          <cylinderGeometry args={[0.004, 0.004, 1.36, 8]} />
-          <meshStandardMaterial color="#8A7248" roughness={0.42} metalness={0.72} />
-        </mesh>
-      ))}
+      {/* Dark Patinated Walnut-Bronze Outer Frame Shell & Shadow Rabbet */}
+      <mesh geometry={darkOuterGeo} castShadow>
+        <meshStandardMaterial color="#332417" roughness={0.52} metalness={0.22} />
+      </mesh>
+      <mesh position={[0, 0, 0.035]}>
+        <planeGeometry args={[width + rabbetGap * 2, height + rabbetGap * 2]} />
+        <meshBasicMaterial color="#18110B" toneMapped={false} />
+      </mesh>
 
-      {/* Blender Stepped Antique-Gold Museum Frame (or matching fallback) */}
-      {framePieces ? (
-        <group>
-          <primitive
-            object={framePieces.topRail}
-            position={[0, (height + railThickness) * 0.5, 0]}
-            scale={[outerW, 1, 1]}
-          />
-          <primitive
-            object={framePieces.bottomRail}
-            position={[0, -(height + railThickness) * 0.5, 0]}
-            rotation={[0, 0, Math.PI]}
-            scale={[outerW, 1, 1]}
-          />
-          <primitive
-            object={framePieces.leftRail}
-            position={[-(width + railThickness) * 0.5, 0, 0]}
-            rotation={[0, 0, Math.PI * 0.5]}
-            scale={[height, 1, 1]}
-          />
-          <primitive
-            object={framePieces.rightRail}
-            position={[(width + railThickness) * 0.5, 0, 0]}
-            rotation={[0, 0, -Math.PI * 0.5]}
-            scale={[height, 1, 1]}
-          />
-          {(
-            [
-              [-1, 1],
-              [1, 1],
-              [1, -1],
-              [-1, -1],
-            ] as const
-          ).map(([sx, sy], idx) => (
-            <primitive
-              key={`frame-corner-${idx}`}
-              object={framePieces.corners[idx]}
-              position={[
-                sx * (width + railThickness) * 0.5,
-                sy * (height + railThickness) * 0.5,
-                0,
-              ]}
-            />
-          ))}
-        </group>
-      ) : (
-        <mesh position={[0, 0, 0.03]} castShadow>
-          <boxGeometry args={[outerW, outerH, 0.06]} />
-          <meshStandardMaterial color="#8C6E3B" roughness={0.38} metalness={0.75} />
-        </mesh>
-      )}
+      {/* Clean Continuous 45°-Mitered Stepped Antique-Gold Molding (zero boxy patches) */}
+      <mesh geometry={goldMoldingGeo} castShadow receiveShadow>
+        <meshStandardMaterial
+          map={goldMaps.albedoMap}
+          normalMap={goldMaps.normalMap}
+          normalScale={new THREE.Vector2(1.15, 1.15)}
+          roughnessMap={goldMaps.roughnessMap}
+          color="#DFC07C"
+          roughness={0.32}
+          metalness={0.78}
+        />
+      </mesh>
 
-      {/* Unlit True-Color Artwork Canvas recessed inside the stepped gold frame */}
-      <mesh position={[0, 0, 0.046]}>
+      {/* Unlit True-Color Artwork Surface */}
+      <mesh position={[0, 0, 0.039]}>
         <planeGeometry args={[width, height]} />
         {texture ? (
           <meshBasicMaterial
@@ -385,14 +414,14 @@ export const Artwork: React.FC<ArtworkProps> = ({
       </mesh>
 
       {/* Cream Gallery Label Card (#F2E8D2) with #2E2118 Serif Text */}
-      <group position={[0, cardY, 0.016]}>
+      <group position={[0, cardY, 0.014]}>
         <mesh position={[0, -0.012, -0.002]}>
           <planeGeometry args={[cardWidth + 0.022, cardHeight + 0.022]} />
           <meshBasicMaterial
             ref={cardShadowMatRef}
             color="#1A120B"
             transparent
-            opacity={labelsVisible ? 0.28 : 0}
+            opacity={labelsVisible ? 0.26 : 0}
             depthWrite={false}
           />
         </mesh>
