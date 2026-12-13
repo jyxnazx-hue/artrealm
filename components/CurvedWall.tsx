@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { createDamaskPlasterMaps, createPolishedParquetMaps } from './classicalMaterials';
+import { createWallPlasterMaps } from './classicalMaterials';
 
 interface CurvedWallProps {
   wallRadius: number;
@@ -73,7 +72,7 @@ const WALL_FRAG = `
   precision highp float;
   varying vec2 vWallUv;
 
-  uniform sampler2D uDamaskMap;
+  uniform sampler2D uPlasterMap;
   uniform float uScrollPhase;
   uniform float uArcAngle;
   uniform float uBayArc;
@@ -90,7 +89,7 @@ const WALL_FRAG = `
     float theta = (u - 0.5) * uArcAngle;
     float globalBay = (theta / uBayArc) + uScrollPhase;
 
-    // Discard wall inside the archway opening so the sunlit portal is never blocked
+    // Keep archway opening clear
     float d1 = abs(globalBay - uDoorway1);
     float d2 = abs(globalBay - uDoorway2);
     float nearestDoorDist = min(d1, d2);
@@ -98,73 +97,73 @@ const WALL_FRAG = `
       discard;
     }
 
-    // Subtle damask motif texture (zero greenish cast, purely warm sand-taupe)
+    // Fine tactile limestone plaster & whisper-faint damask texture
     vec2 motifUv = vec2(globalBay * 3.0, v * 3.6);
-    float motif = texture2D(uDamaskMap, motifUv).r;
-    float motifRelief = 0.94 + motif * 0.12;
+    float motif = texture2D(uPlasterMap, motifUv).r;
+    float texMod = 0.96 + (motif - 0.5) * 0.08;
 
-    // Reference palette (image_744beb / image_744bed / image_744bf0): warm honey-limestone & toasted taupe
-    vec3 warmTaupeBase = vec3(0.56, 0.47, 0.35); // #8F7859
-    vec3 warmCreamWash = vec3(0.73, 0.63, 0.48); // #BAA17A
-    vec3 softUmberEdge = vec3(0.36, 0.29, 0.21); // #5C4A36
+    // Mid-tone warm sandstone & brown palette calibrated to image_e1bb26.jpg
+    vec3 midSandstone = vec3(0.690, 0.624, 0.525); // #B09F86
+    vec3 upperLit     = vec3(0.775, 0.710, 0.608); // #C6B59B
+    vec3 edgeBrown    = vec3(0.529, 0.463, 0.373); // #87765F
 
-    float topCoveWash = smoothstep(0.42, 0.94, v);
-    vec3 col = mix(warmTaupeBase, warmCreamWash, topCoveWash * 0.44) * motifRelief;
+    float topWash = smoothstep(0.42, 0.94, v);
+    vec3 col = mix(midSandstone, upperLit, topWash * 0.42) * texMod;
 
-    // Soft warm ceiling spotlight cones above each of the 3 works
+    // Soft warm overhead spotlight pools above each of the 3 artworks
     float localBayTheta = mod(theta + uScrollPhase * uBayArc + uBayArc * 0.5, uBayArc) - uBayArc * 0.5;
     float slots[3];
     slots[0] = -0.172;
     slots[1] = 0.0;
     slots[2] = 0.172;
 
-    float coneSum = 0.0;
+    float spotPool = 0.0;
     if (nearestDoorDist > 0.48) {
       for (int i = 0; i < 3; i++) {
-        float halfW = (i == 1) ? 0.128 : 0.115;
+        float halfW = (i == 1) ? 0.125 : 0.112;
         float ex = (localBayTheta - slots[i]) / halfW;
-        float taper = mix(0.70, 1.15, smoothstep(0.88, 0.34, v));
-        float ey = (v - 0.56) / 0.35;
+        float taper = mix(0.72, 1.15, smoothstep(0.88, 0.34, v));
+        float ey = (v - 0.56) / 0.34;
         float d = length(vec2(ex / taper, ey));
-        coneSum = max(coneSum, exp(-d * d * 2.0));
+        spotPool = max(spotPool, exp(-d * d * 2.0));
       }
     }
 
     float hoverTheta = (uHoverU - 0.5) * uArcAngle;
     float hEx = (theta - hoverTheta) / 0.12;
     float hEy = (v - 0.54) / 0.30;
-    float hoverCone = exp(-(hEx * hEx + hEy * hEy) * 2.2) * uHoverActive;
+    float hoverPool = exp(-(hEx * hEx + hEy * hEy) * 2.2) * uHoverActive;
 
-    vec3 spotGlow = vec3(0.84, 0.73, 0.55); // #D6BA8C warm 3400K spotlight pool
-    col = mix(col, spotGlow * motifRelief, clamp(coneSum * 0.46 + hoverCone * 0.25, 0.0, 0.65));
+    vec3 warmCreamSpot = vec3(0.835, 0.769, 0.659); // #D5C4A8
+    col = mix(col, warmCreamSpot * texMod, clamp(spotPool * 0.44 + hoverPool * 0.24, 0.0, 0.65));
 
-    // Warm edge vignette (keeps center luminous, edges warm umber—never black)
+    // Gentle warm brown vignette toward left & right edges (mid-tones, never black)
     float edgeDist = abs(u - 0.5) * 2.0;
     float edgeFalloff = smoothstep(0.52, 1.06, edgeDist);
-    col = mix(col, softUmberEdge, edgeFalloff * 0.46);
+    col = mix(col, edgeBrown, edgeFalloff * 0.48);
 
-    // Lower Wainscot Dado (0.90m = v 0.217) + Recessed Panels + Warm Walnut Skirting (0.18m)
-    float dadoTopV = 0.217;
-    float skirtTopV = 0.0434;
+    // Lower Wainscot Dado Band (0.86m = v 0.202) + Recessed Panels + Warm Brown Skirting
+    float dadoTopV = 0.202;
+    float skirtTopV = 0.038;
 
     if (v < dadoTopV) {
       float subPanel = fract(globalBay * 3.0);
       float inX = smoothstep(0.08, 0.11, subPanel) * smoothstep(0.92, 0.89, subPanel);
-      float inY = smoothstep(0.062, 0.078, v) * smoothstep(0.192, 0.176, v);
+      float inY = smoothstep(0.056, 0.072, v) * smoothstep(0.180, 0.164, v);
       float panelInset = inX * inY;
 
-      vec3 dadoBase = vec3(0.45, 0.37, 0.27);   // #735E45
-      vec3 dadoRecess = vec3(0.38, 0.31, 0.22); // #614F38
-      float railAo = exp(-max(0.0, dadoTopV - v) * 130.0) * 0.18;
-      col = mix(dadoBase, dadoRecess, panelInset) * (1.0 - railAo) * (1.0 - edgeFalloff * 0.28);
+      vec3 dadoBase = vec3(0.580, 0.510, 0.412);   // #948269
+      vec3 dadoRecess = vec3(0.522, 0.455, 0.365); // #85745D
+      float railAo = exp(-max(0.0, dadoTopV - v) * 130.0) * 0.14;
+      col = mix(dadoBase, dadoRecess, panelInset) * (1.0 - railAo) * (1.0 - edgeFalloff * 0.25);
     }
 
-    // Warm walnut skirting board (#3D2E20)
+    // Warm mid-dark brown skirting board (#594836)
     float onSkirt = smoothstep(skirtTopV + 0.003, skirtTopV - 0.003, v);
-    col = mix(col, vec3(0.24, 0.18, 0.125), onSkirt);
+    col = mix(col, vec3(0.349, 0.282, 0.212), onSkirt);
 
     // Subtle crevice shadow under upper crown cornice
-    float corniceAo = exp(-max(0.0, 0.92 - v) * 90.0) * step(v, 0.92) * 0.15;
+    float corniceAo = exp(-max(0.0, 0.93 - v) * 90.0) * step(v, 0.93) * 0.12;
     col *= (1.0 - corniceAo);
 
     gl_FragColor = vec4(col * uDoorwayShade, 1.0);
@@ -174,31 +173,25 @@ const WALL_FRAG = `
 
 export const CurvedWall: React.FC<CurvedWallProps> = ({
   wallRadius,
-  wallBayArc = 0.55,
+  wallBayArc = 0.51,
   springPosRef,
   hoveredAngleRef,
   doorwayLightDipRef,
   doorwayGlobalWalls = [4, 9],
 }) => {
-  const ringDetailsRef = useRef<THREE.Group>(null);
-
-  const wallHeight = 4.15;
+  const wallHeight = 4.25;
   const arcAngle = Math.PI * 0.62;
   const halfH = wallHeight * 0.5;
 
-  const damaskMaps = useMemo(() => createDamaskPlasterMaps(), []);
-  const parquetMaps = useMemo(() => createPolishedParquetMaps(), []);
+  const plasterMaps = useMemo(() => createWallPlasterMaps(), []);
 
   useEffect(() => {
-    return () => {
-      damaskMaps.dispose();
-      parquetMaps.dispose();
-    };
-  }, [damaskMaps, parquetMaps]);
+    return () => plasterMaps.dispose();
+  }, [plasterMaps]);
 
   const wallUniforms = useMemo(
     () => ({
-      uDamaskMap: { value: damaskMaps.albedoMap },
+      uPlasterMap: { value: plasterMaps.albedoMap },
       uScrollPhase: { value: 0 },
       uArcAngle: { value: arcAngle },
       uBayArc: { value: wallBayArc },
@@ -208,7 +201,7 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
       uDoorway1: { value: doorwayGlobalWalls[0] ?? 4 },
       uDoorway2: { value: doorwayGlobalWalls[1] ?? 9 },
     }),
-    [damaskMaps.albedoMap, arcAngle, wallBayArc, doorwayGlobalWalls]
+    [plasterMaps.albedoMap, arcAngle, wallBayArc, doorwayGlobalWalls]
   );
 
   const {
@@ -216,8 +209,8 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     crownCorniceGeo,
     giltAstragalGeo,
     chairRailGeo,
-    ceilingBaseGeo,
-    floorGeo,
+    ceilingBandGeo,
+    floorBandGeo,
   } = useMemo(() => {
     const thetaStart = Math.PI - arcAngle * 0.5;
     const ringStart = Math.PI * 0.5 - arcAngle * 0.65;
@@ -234,35 +227,38 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     );
     mainWall.scale(-1, 1, 1);
 
+    // Subtle carved sandstone crown cornice at top of wall
     const crownCornice = buildSweptMouldingGeometry(wallRadius, arcAngle, [
       [0.0, halfH],
-      [0.14, halfH],
-      [0.14, halfH - 0.05],
-      [0.10, halfH - 0.07],
-      [0.10, halfH - 0.12],
-      [0.055, halfH - 0.15],
-      [0.0, halfH - 0.17],
+      [0.13, halfH],
+      [0.13, halfH - 0.045],
+      [0.095, halfH - 0.065],
+      [0.095, halfH - 0.11],
+      [0.05, halfH - 0.14],
+      [0.0, halfH - 0.16],
     ]);
 
+    // Delicate warm bronze-gold astragal line below cornice
     const giltAstragal = buildSweptMouldingGeometry(wallRadius, arcAngle, [
-      [0.0, halfH - 0.24],
-      [0.032, halfH - 0.248],
-      [0.038, halfH - 0.262],
-      [0.032, halfH - 0.276],
-      [0.0, halfH - 0.284],
+      [0.0, halfH - 0.22],
+      [0.028, halfH - 0.228],
+      [0.034, halfH - 0.24],
+      [0.028, halfH - 0.252],
+      [0.0, halfH - 0.26],
     ]);
 
-    const dadoY = -halfH + 0.9;
+    // Warm brown dado chair rail
+    const dadoY = -halfH + 0.86;
     const chairRail = buildSweptMouldingGeometry(wallRadius, arcAngle, [
-      [0.0, dadoY + 0.034],
-      [0.052, dadoY + 0.026],
-      [0.064, dadoY],
-      [0.052, dadoY - 0.026],
-      [0.0, dadoY - 0.034],
+      [0.0, dadoY + 0.03],
+      [0.046, dadoY + 0.022],
+      [0.056, dadoY],
+      [0.046, dadoY - 0.022],
+      [0.0, dadoY - 0.03],
     ]);
 
-    const innerR = Math.max(1, wallRadius - 8.5);
-    const ceilingBase = new THREE.RingGeometry(
+    const innerR = Math.max(1, wallRadius - 7.5);
+    const ceilingBand = new THREE.RingGeometry(
       innerR,
       wallRadius + 0.5,
       72,
@@ -271,39 +267,24 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
       arcAngle * 1.3
     );
 
-    const floor = new THREE.CircleGeometry(wallRadius + 0.5, 96);
+    const floorBand = new THREE.RingGeometry(
+      innerR,
+      wallRadius + 0.5,
+      72,
+      1,
+      ringStart,
+      arcAngle * 1.3
+    );
 
     return {
       cylinderGeo: mainWall,
       crownCorniceGeo: crownCornice,
       giltAstragalGeo: giltAstragal,
       chairRailGeo: chairRail,
-      ceilingBaseGeo: ceilingBase,
-      floorGeo: floor,
+      ceilingBandGeo: ceilingBand,
+      floorBandGeo: floorBand,
     };
   }, [wallRadius, wallHeight, arcAngle, halfH]);
-
-  const { cofferBeams, circularCeilingLights } = useMemo(() => {
-    const ribs: { theta: number }[] = [];
-    const lights: { x: number; z: number }[] = [];
-    const ribStep = wallBayArc / 3;
-
-    for (let i = -8; i <= 8; i++) {
-      ribs.push({ theta: i * ribStep });
-      if (i < 8) {
-        const midTheta = (i + 0.5) * ribStep;
-        for (const rOffset of [0.85, 1.95]) {
-          const lr = wallRadius - rOffset;
-          lights.push({
-            x: Math.sin(midTheta) * lr,
-            z: -Math.cos(midTheta) * lr,
-          });
-        }
-      }
-    }
-
-    return { cofferBeams: ribs, circularCeilingLights: lights };
-  }, [wallBayArc, wallRadius]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -311,13 +292,8 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     wallUniforms.uScrollPhase.value = springPosRef.current;
     wallUniforms.uBayArc.value = wallBayArc;
 
-    if (ringDetailsRef.current) {
-      const fractional = springPosRef.current - Math.round(springPosRef.current);
-      ringDetailsRef.current.rotation.y = fractional * wallBayArc;
-    }
-
     const dip = doorwayLightDipRef?.current ?? 0;
-    wallUniforms.uDoorwayShade.value = 1 - Math.min(0.15, Math.max(0, dip));
+    wallUniforms.uDoorwayShade.value = 1 - Math.min(0.14, Math.max(0, dip));
 
     const hoverTheta = hoveredAngleRef.current;
     const targetActive = hoverTheta !== null ? 1 : 0;
@@ -331,7 +307,7 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
 
   return (
     <group position={[0, 1.5, wallRadius]}>
-      {/* Warm Honey-Taupe & Stone Plaster Wall (un-crushed true color) */}
+      {/* Main Warm Sandstone-Taupe Plaster Wall (mid-tones from image_e1bb26.jpg) */}
       <mesh geometry={cylinderGeo}>
         <shaderMaterial
           uniforms={wallUniforms}
@@ -342,72 +318,27 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
         />
       </mesh>
 
-      {/* Warm Limestone-Bronze Crown Cornice, Gilt Astragal & Dado Chair Rail */}
+      {/* Subtle Sandstone Crown Cornice, Warm Gilt Astragal & Dado Chair Rail */}
       <mesh geometry={crownCorniceGeo}>
-        <meshBasicMaterial color="#B59F7E" toneMapped={false} />
+        <meshBasicMaterial color="#C7B59A" toneMapped={false} />
       </mesh>
       <mesh geometry={giltAstragalGeo}>
-        <meshBasicMaterial color="#D4B26A" toneMapped={false} />
+        <meshBasicMaterial color="#B89B66" toneMapped={false} />
       </mesh>
       <mesh geometry={chairRailGeo}>
-        <meshBasicMaterial color="#6B543C" toneMapped={false} />
+        <meshBasicMaterial color="#7E6B53" toneMapped={false} />
       </mesh>
 
-      {/* Warm Honey-Brown Coffered Ceiling & Circular Recessed Lights (image_744beb.png) */}
-      <group ref={ringDetailsRef}>
-        {cofferBeams.map(({ theta }, idx) => {
-          const midR = wallRadius - 2.6;
-          return (
-            <mesh
-              key={`coffer-rib-${idx}`}
-              position={[Math.sin(theta) * midR, halfH - 0.035, -Math.cos(theta) * midR]}
-              rotation={[0, -theta, 0]}
-            >
-              <boxGeometry args={[0.18, 0.09, 5.2]} />
-              <meshBasicMaterial color="#4A3725" toneMapped={false} />
-            </mesh>
-          );
-        })}
-
-        {circularCeilingLights.map((pt, idx) => (
-          <group key={`circ-light-${idx}`} position={[pt.x, halfH + 0.002, pt.z]}>
-            <mesh rotation={[Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[0.044, 0.064, 24]} />
-              <meshBasicMaterial color="#9E7E4C" toneMapped={false} />
-            </mesh>
-            <mesh position={[0, -0.001, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[0.044, 24]} />
-              <meshBasicMaterial color="#FFE8B8" toneMapped={false} />
-            </mesh>
-          </group>
-        ))}
-      </group>
-
-      {/* Warm Toasted Honey-Brown Ceiling Coffer Canopy (never pitch black) */}
-      <mesh position={[0, halfH + 0.008, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <primitive object={ceilingBaseGeo} attach="geometry" />
-        <meshBasicMaterial color="#6E563B" side={THREE.DoubleSide} toneMapped={false} />
+      {/* Subtle Quiet Warm-Brown Ceiling Trim (minimal top footprint) */}
+      <mesh position={[0, halfH + 0.005, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <primitive object={ceilingBandGeo} attach="geometry" />
+        <meshBasicMaterial color="#5A4937" side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
 
-      {/* Warm Polished Honey-Oak Parquet Floor (mirrors ceiling, frames & paintings) */}
-      <mesh position={[0, -halfH - 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <primitive object={floorGeo} attach="geometry" />
-        <MeshReflectorMaterial
-          blur={[280, 90]}
-          resolution={512}
-          mixBlur={0.86}
-          mixStrength={0.58}
-          roughness={0.36}
-          depthScale={0.7}
-          minDepthThreshold={0.4}
-          maxDepthThreshold={1.4}
-          color="#96704B"
-          map={parquetMaps.albedoMap}
-          normalMap={parquetMaps.normalMap}
-          normalScale={new THREE.Vector2(0.35, 0.35)}
-          metalness={0.12}
-          mirror={0.42}
-        />
+      {/* Subtle Warm Oak-Brown Floor Trim (minimal bottom footprint) */}
+      <mesh position={[0, -halfH - 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <primitive object={floorBandGeo} attach="geometry" />
+        <meshBasicMaterial color="#6B543D" side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
     </group>
   );
