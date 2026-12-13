@@ -10,100 +10,164 @@ const PUBLIC_ART_DIR = path.join(PUBLIC_DIR, 'artworks');
 const OUTPUT_CSV_PATH = path.join(PUBLIC_DIR, 'collection.csv');
 const OUTPUT_TS_PATH = path.join(ROOT_DIR, 'data', 'generatedCollection.ts');
 
-const USER_AGENT = 'ArtRealmPortfolioExhibit/1.0 (Educational Virtual Museum)';
+const USER_AGENT = 'ArtRealmVirtualMuseum/1.0 (Portfolio Open Access Ingest)';
 
-/** Strict content guard: excludes any painting depicting nudity or bathers */
-const BLOCKED_TERMS = [
-  'nude',
-  'naked',
-  'undraped',
-  'unclothed',
-  'bather',
-  'bathers',
-  'bathing',
-  'venus',
-  'aphrodite',
-  'diana',
-  'bathsheba',
-  'susanna',
-  'nymph',
-  'nymphs',
-  'odalisque',
-  'toilette',
-  'reclining woman',
-  'female figure',
-  'male academy',
-  'torso',
+const GALLERY_PLANS = [
+  {
+    roomIndex: 0,
+    galleryName: 'Gallery 01 · Early Impressionism — Plein Air & Paris',
+    movement: 'Early Impressionism',
+    fallbackYear: 1874,
+    targetCount: 36,
+    clevelandQueries: [
+      'Claude Monet',
+      'Eugene Boudin',
+      'Alfred Sisley',
+      'Camille Pissarro',
+      'Edouard Manet',
+      'Berthe Morisot',
+      'Johan Barthold Jongkind',
+      'Gustave Courbet',
+      'Jean-Baptiste-Camille Corot',
+    ],
+    metQueries: [
+      { q: 'Claude Monet', dateBegin: 1860, dateEnd: 1879 },
+      { q: 'Eugene Boudin', dateBegin: 1858, dateEnd: 1885 },
+      { q: 'Alfred Sisley', dateBegin: 1865, dateEnd: 1885 },
+      { q: 'Camille Pissarro', dateBegin: 1865, dateEnd: 1882 },
+      { q: 'Edouard Manet', dateBegin: 1860, dateEnd: 1883 },
+      { q: 'Berthe Morisot', dateBegin: 1865, dateEnd: 1885 },
+    ],
+  },
+  {
+    roomIndex: 1,
+    galleryName: 'Gallery 02 · High Impressionism — Light & Gardens',
+    movement: 'High Impressionism',
+    fallbackYear: 1888,
+    targetCount: 36,
+    clevelandQueries: [
+      'Pierre-Auguste Renoir',
+      'Edgar Degas',
+      'Mary Cassatt',
+      'Gustave Caillebotte',
+      'Childe Hassam',
+      'John Singer Sargent',
+      'Claude Monet',
+      'Camille Pissarro',
+    ],
+    metQueries: [
+      { q: 'Pierre-Auguste Renoir', dateBegin: 1874, dateEnd: 1910 },
+      { q: 'Edgar Degas', dateBegin: 1872, dateEnd: 1905 },
+      { q: 'Mary Cassatt', dateBegin: 1875, dateEnd: 1910 },
+      { q: 'Childe Hassam', dateBegin: 1885, dateEnd: 1915 },
+      { q: 'John Singer Sargent', dateBegin: 1878, dateEnd: 1910 },
+      { q: 'Claude Monet', dateBegin: 1880, dateEnd: 1915 },
+    ],
+  },
+  {
+    roomIndex: 2,
+    galleryName: 'Gallery 03 · Post-Impressionism — Color & Impasto',
+    movement: 'Post-Impressionism',
+    fallbackYear: 1892,
+    targetCount: 36,
+    clevelandQueries: [
+      'Vincent van Gogh',
+      'Paul Cezanne',
+      'Georges Seurat',
+      'Paul Gauguin',
+      'Henri de Toulouse-Lautrec',
+      'Odilon Redon',
+      'Paul Signac',
+      'Edouard Vuillard',
+      'Pierre Bonnard',
+    ],
+    metQueries: [
+      { q: 'Vincent van Gogh', dateBegin: 1885, dateEnd: 1890 },
+      { q: 'Paul Cezanne', dateBegin: 1875, dateEnd: 1906 },
+      { q: 'Georges Seurat', dateBegin: 1880, dateEnd: 1891 },
+      { q: 'Paul Gauguin', dateBegin: 1885, dateEnd: 1903 },
+      { q: 'Henri de Toulouse-Lautrec', dateBegin: 1885, dateEnd: 1901 },
+      { q: 'Odilon Redon', dateBegin: 1885, dateEnd: 1914 },
+      { q: 'Edouard Vuillard', dateBegin: 1890, dateEnd: 1915 },
+    ],
+  },
 ];
 
-function isSafeClothedWork(...textFields) {
-  const combined = textFields.filter(Boolean).join(' ').toLowerCase();
-  return !BLOCKED_TERMS.some((term) => combined.includes(term));
+function getImageDimensions(buffer) {
+  // JPEG SOF0/SOF1/SOF2
+  if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < buffer.length) {
+      if (buffer[offset] !== 0xff) {
+        offset++;
+        continue;
+      }
+      const marker = buffer[offset + 1];
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        const height = buffer.readUInt16BE(offset + 5);
+        const width = buffer.readUInt16BE(offset + 7);
+        if (width > 0 && height > 0) return { width, height };
+      }
+      const blockLen = buffer.readUInt16BE(offset + 2);
+      if (blockLen < 2) break;
+      offset += 2 + blockLen;
+    }
+  }
+  // PNG IHDR
+  if (
+    buffer.length >= 24 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    const width = buffer.readUInt32BE(16);
+    const height = buffer.readUInt32BE(20);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  return null;
 }
 
-function stripHtml(raw) {
-  return String(raw || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function cleanMuseumTitle(raw, fallbackTitle = 'Untitled') {
-  const str = stripHtml(raw)
-    .replace(/^["']+|["']+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!str || str.length < 2) return fallbackTitle;
-  return str.length > 72 ? `${str.slice(0, 70).trim()}…` : str;
-}
-
-function cleanArtistName(raw, fallbackArtist = 'Unknown Artist') {
-  const str = stripHtml(raw)
+function cleanArtistName(raw) {
+  if (!raw) return 'Unknown Artist';
+  return raw
     .replace(/\s*\([^)]*\)/g, '')
     .split(';')[0]
-    .split('\n')[0]
     .trim();
-  return str || fallbackArtist;
 }
 
 function parseYear(rawYear, fallbackYear) {
-  if (typeof rawYear === 'number' && rawYear > 1800 && rawYear < 1940) return rawYear;
-  const match = String(rawYear || '').match(/\b(18\d{2}|19[0-3]\d)\b/);
+  if (typeof rawYear === 'number' && rawYear > 1500 && rawYear < 1950) return rawYear;
+  const match = String(rawYear || '').match(/\b(1[6789]\d{2})\b/);
   return match ? Number(match[1]) : fallbackYear;
 }
 
-function derivePaletteFamily(hslColor, fallbackIndex) {
-  if (hslColor && typeof hslColor.h === 'number') {
-    const h = hslColor.h;
-    if (h >= 175 && h <= 255) return 'Cerulean & Mist';
-    if (h >= 75 && h < 175) return 'Emerald & Garden';
-    if (h >= 25 && h < 75) return 'Sunlit Ochre';
-    return 'Coral & Rose';
-  }
-  const families = ['Cerulean & Mist', 'Sunlit Ochre', 'Emerald & Garden', 'Coral & Rose'];
-  return families[fallbackIndex % families.length];
-}
+function classifyMetadata(title, artist, idx) {
+  const t = `${title} ${artist}`.toLowerCase();
 
-function inferSubject(title, fallbackSubject) {
-  const t = title.toLowerCase();
-  if (/\b(water|river|seine|sea|beach|harbor|harbour|cliff|bridge|boat|regatta|lily|lilies|wave|fog|snow)\b/.test(t)) {
-    return 'Water & Atmosphere';
+  let subject = 'Gardens & Fields';
+  if (/(river|seine|sea|harbor|harbour|boat|water|bridge|coast|beach|marly|argenteuil|havre|venice|port|lily|lilies|wave|snow|fog|mist)/.test(t)) {
+    subject = 'Water & Rivers';
+  } else if (/(paris|street|boulevard|station|theatre|theater|dance|ballet|opera|cafe|cabaret|circus|race|jatte|moulin)/.test(t)) {
+    subject = 'Modern Paris & Theatre';
+  } else if (/(portrait|woman|girl|lady|man|self|sister|mother|child|bather|bedroom|interior|head|young)/.test(t)) {
+    subject = 'Figures & Intimacy';
   }
-  if (/\b(garden|field|poppy|meadow|haystack|grainstack|orchard|tree|trees|olive|apple|flower|rose)\b/.test(t)) {
-    return 'Gardens & Fields';
-  }
-  if (/\b(paris|boulevard|street|station|saint-lazare|ballet|dancer|theatre|theater|cafe|café|race|circus|jatte)\b/.test(t)) {
-    return 'Modern Paris & Stage';
-  }
-  return fallbackSubject;
-}
 
-function inferYDepth(title, fallbackDepth) {
-  const t = title.toLowerCase();
-  if (/\b(fog|mist|snow|water lilies|haystack|grainstack|still life|apples)\b/.test(t)) return 1;
-  if (/\b(boulevard|grand jatte|dance|dancing|moulin|luncheon|crowd|street|station)\b/.test(t)) return 5;
-  if (/\b(ballet|dancers|terrace|boating|garden|regatta)\b/.test(t)) return 4;
-  return fallbackDepth;
+  const palettes = ['Cool Mist', 'Sunlit Ochre', 'Warm Rose', 'Verdant Green'];
+  let paletteFamily = palettes[idx % palettes.length];
+  if (/(fog|mist|snow|winter|rain|sea|harbor|blue|night|starry)/.test(t)) {
+    paletteFamily = 'Cool Mist';
+  } else if (/(sun|wheat|haystack|harvest|autumn|ochre|yellow|gold|afternoon)/.test(t)) {
+    paletteFamily = 'Sunlit Ochre';
+  } else if (/(rose|pink|sister|dancer|ballet|woman|girl|sunset|peach)/.test(t)) {
+    paletteFamily = 'Warm Rose';
+  } else if (/(garden|tree|wood|forest|meadow|field|lilies|olive|cypress|orchard)/.test(t)) {
+    paletteFamily = 'Verdant Green';
+  }
+
+  const yDepth = ((idx * 7 + title.length) % 5) + 1;
+  return { subject, paletteFamily, yDepth };
 }
 
 function escapeCsvCell(value) {
@@ -114,156 +178,18 @@ function escapeCsvCell(value) {
   return str;
 }
 
-function getJpegDimensions(buffer) {
-  if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return null;
-  let offset = 2;
-  while (offset + 9 < buffer.length) {
-    if (buffer[offset] !== 0xff) {
-      offset++;
-      continue;
-    }
-    const marker = buffer[offset + 1];
-    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
-      const height = buffer.readUInt16BE(offset + 5);
-      const width = buffer.readUInt16BE(offset + 7);
-      if (width > 0 && height > 0) return { width, height };
-    }
-    const blockLen = buffer.readUInt16BE(offset + 2);
-    if (blockLen < 2) break;
-    offset += 2 + blockLen;
-  }
-  return null;
-}
-
 async function fetchJson(url) {
   const res = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return res.json();
 }
 
-const GALLERY_POOLS = [
-  {
-    roomIndex: 0,
-    movement: 'Early Impressionism · Plein Air & Paris',
-    fallbackYear: 1875,
-    fallbackSubject: 'Water & Atmosphere',
-    fallbackDepth: 3,
-    queries: [
-      'Claude Monet Argenteuil',
-      'Claude Monet Saint-Lazare',
-      'Claude Monet beach Sainte-Adresse',
-      'Gustave Caillebotte Paris',
-      'Alfred Sisley Seine',
-      'Camille Pissarro Pontoise',
-      'Eugene Boudin beach',
-      'Edouard Manet',
-      'Berthe Morisot',
-      'Claude Monet snow',
-    ],
-  },
-  {
-    roomIndex: 1,
-    movement: 'High Impressionism · Light & Gardens',
-    fallbackYear: 1886,
-    fallbackSubject: 'Gardens & Fields',
-    fallbackDepth: 3,
-    queries: [
-      'Claude Monet Water Lilies',
-      'Claude Monet Cliff Walk Pourville',
-      'Claude Monet Stacks of Wheat',
-      'Pierre-Auguste Renoir Two Sisters',
-      'Pierre-Auguste Renoir chrysanthemum',
-      'Edgar Degas ballet dancers',
-      'Edgar Degas millinery',
-      'Mary Cassatt mother child',
-      'Camille Pissarro Eragny',
-      'Claude Monet poppy',
-    ],
-  },
-  {
-    roomIndex: 2,
-    movement: 'Post-Impressionism · Color & Brushwork',
-    fallbackYear: 1890,
-    fallbackSubject: 'Figures & Interiors',
-    fallbackDepth: 4,
-    queries: [
-      'Vincent van Gogh bedroom',
-      'Vincent van Gogh self-portrait',
-      'Vincent van Gogh olive',
-      'Vincent van Gogh terrace',
-      'Georges Seurat Grande Jatte',
-      'Paul Cezanne Mont Sainte-Victoire',
-      'Paul Cezanne apples',
-      'Paul Signac',
-      'Henri de Toulouse-Lautrec',
-      'Pierre Bonnard',
-    ],
-  },
-];
-
-async function searchArticBatch(pool, query, slotIndex) {
-  const fields = [
-    'id',
-    'title',
-    'artist_title',
-    'date_start',
-    'date_display',
-    'medium_display',
-    'subject_titles',
-    'category_titles',
-    'image_id',
-    'thumbnail',
-    'color',
-    'main_reference_number',
-  ].join(',');
-
-  const url = `https://api.artic.edu/api/v1/artworks/search?q=${encodeURIComponent(
-    query
-  )}&query[term][is_public_domain]=true&fields=${fields}&limit=12`;
-
-  const data = await fetchJson(url);
-  const items = Array.isArray(data?.data) ? data.data : [];
-  const results = [];
-
-  for (const item of items) {
-    if (!item.image_id) continue;
-    const subjects = Array.isArray(item.subject_titles) ? item.subject_titles.join(' ') : '';
-    const categories = Array.isArray(item.category_titles) ? item.category_titles.join(' ') : '';
-    if (!isSafeClothedWork(item.title, subjects, categories)) continue;
-
-    const w = Number(item.thumbnail?.width) || 0;
-    const h = Number(item.thumbnail?.height) || 0;
-    if (w > 0 && h > 0) {
-      const ratio = w / h;
-      if (ratio < 0.58 || ratio > 1.88) continue;
-    }
-
-    const title = cleanMuseumTitle(item.title, 'Untitled');
-    results.push({
-      title,
-      artist: cleanArtistName(item.artist_title, query),
-      year: parseYear(item.date_start || item.date_display, pool.fallbackYear),
-      movement: pool.movement,
-      subject: inferSubject(title, pool.fallbackSubject),
-      paletteFamily: derivePaletteFamily(item.color, slotIndex),
-      yDepth: inferYDepth(title, pool.fallbackDepth),
-      medium: cleanMuseumTitle(item.medium_display, 'Oil on canvas'),
-      museum: 'The Art Institute of Chicago',
-      accessionNumber: String(item.main_reference_number || ''),
-      license: 'CC0 1.0 Public Domain',
-      sourceUrl: `https://www.artic.edu/artworks/${item.id}`,
-      remoteImageUrl: `https://www.artic.edu/iiif/2/${item.image_id}/full/843,/0/default.jpg`,
-    });
-  }
-  return results;
-}
-
-async function searchClevelandBatch(pool, query, slotIndex) {
+async function searchCleveland(query, movement, fallbackYear) {
   const url = `https://openaccess-api.clevelandart.org/api/artworks/?q=${encodeURIComponent(
     query
-  )}&cc0=1&has_image=1&type=Painting&limit=12`;
+  )}&cc0=1&has_image=1&type=Painting&limit=25`;
   const data = await fetchJson(url);
   const items = Array.isArray(data?.data) ? data.data : [];
   const results = [];
@@ -272,21 +198,25 @@ async function searchClevelandBatch(pool, query, slotIndex) {
     if (item.share_license_status !== 'CC0') continue;
     const webImg = item.images?.web;
     if (!webImg?.url) continue;
-    if (!isSafeClothedWork(item.title, item.description, item.fun_fact)) continue;
 
-    const title = cleanMuseumTitle(item.title, 'Untitled');
+    const w = Number(webImg.width) || 0;
+    const h = Number(webImg.height) || 0;
+    if (w > 0 && h > 0) {
+      const ratio = w / h;
+      if (ratio < 0.60 || ratio > 1.78) continue;
+    }
+
     const creatorDesc = item.creators?.[0]?.description || query;
     results.push({
-      title,
-      artist: cleanArtistName(creatorDesc, query),
-      year: parseYear(item.creation_date_earliest || item.creation_date, pool.fallbackYear),
-      movement: pool.movement,
-      subject: inferSubject(title, pool.fallbackSubject),
-      paletteFamily: derivePaletteFamily(null, slotIndex),
-      yDepth: inferYDepth(title, pool.fallbackDepth),
-      medium: cleanMuseumTitle(item.technique, 'Oil on canvas'),
+      sourceId: `cma-${item.id}`,
+      title: String(item.title || 'Untitled').trim(),
+      artist: cleanArtistName(creatorDesc),
+      year: parseYear(item.creation_date_earliest || item.creation_date, fallbackYear),
+      movement,
+      medium: String(item.technique || 'Oil on canvas').trim(),
       museum: 'The Cleveland Museum of Art',
       accessionNumber: String(item.accession_number || ''),
+      creditLine: String(item.creditline || 'CC0 Public Domain'),
       license: 'CC0 1.0 Public Domain',
       sourceUrl: String(item.url || ''),
       remoteImageUrl: webImg.url,
@@ -295,17 +225,58 @@ async function searchClevelandBatch(pool, query, slotIndex) {
   return results;
 }
 
+async function searchMet(metQuery, movement, fallbackYear) {
+  const searchUrl = `https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&isPublicDomain=true&medium=Paintings&dateBegin=${
+    metQuery.dateBegin
+  }&dateEnd=${metQuery.dateEnd}&q=${encodeURIComponent(metQuery.q)}`;
+  const searchData = await fetchJson(searchUrl);
+  const ids = Array.isArray(searchData?.objectIDs) ? searchData.objectIDs.slice(0, 22) : [];
+  const results = [];
+
+  for (const id of ids) {
+    try {
+      const obj = await fetchJson(
+        `https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`
+      );
+      if (!obj?.isPublicDomain) continue;
+      const imgUrl = obj.primaryImageSmall || obj.primaryImage;
+      if (!imgUrl) continue;
+
+      results.push({
+        sourceId: `met-${obj.objectID}`,
+        title: String(obj.title || 'Untitled').trim(),
+        artist: cleanArtistName(obj.artistDisplayName || metQuery.q),
+        year: parseYear(obj.objectBeginDate || obj.objectDate, fallbackYear),
+        movement,
+        medium: String(obj.medium || 'Oil on canvas').trim(),
+        museum: 'The Metropolitan Museum of Art',
+        accessionNumber: String(obj.accessionNumber || ''),
+        creditLine: String(obj.creditLine || 'Open Access CC0'),
+        license: 'CC0 1.0 Public Domain',
+        sourceUrl: String(obj.objectURL || ''),
+        remoteImageUrl: imgUrl,
+      });
+    } catch {
+      // Skip individual object errors
+    }
+  }
+  return results;
+}
+
 async function downloadAndVerifyImage(url, destFilePath) {
   const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
   if (!res.ok) throw new Error(`Image HTTP ${res.status}`);
-  const buffer = Buffer.from(await res.arrayBuffer());
+  const arrayBuffer = await res.arrayBuffer();
+  const buffer = Buffer.from(arrayBuffer);
 
-  const dims = getJpegDimensions(buffer);
-  if (!dims) throw new Error('Not a valid JPEG');
+  const dims = getImageDimensions(buffer);
+  if (!dims || dims.width < 320 || dims.height < 320) {
+    throw new Error('Invalid or low-res image');
+  }
 
   const aspectRatio = Number((dims.width / dims.height).toFixed(4));
-  if (aspectRatio < 0.56 || aspectRatio > 1.92) {
-    throw new Error(`Aspect ratio ${aspectRatio} outside gallery bounds`);
+  if (aspectRatio < 0.60 || aspectRatio > 1.78) {
+    throw new Error(`Aspect ratio ${aspectRatio} outside frame bounds`);
   }
 
   fs.writeFileSync(destFilePath, buffer);
@@ -315,20 +286,21 @@ async function downloadAndVerifyImage(url, destFilePath) {
 function buildCsvContent(records) {
   const headers = [
     'id',
+    'keep_pick',
     'gallery_number',
-    'movement',
-    'wall_number',
-    'wall_position',
+    'gallery_name',
+    'bay_number',
+    'bay_slot',
     'title',
     'artist',
     'year',
+    'movement',
     'subject',
     'palette_family',
     'y_depth',
     'medium',
     'museum',
     'accession_number',
-    'license',
     'aspect_ratio',
     'width_px',
     'height_px',
@@ -336,27 +308,28 @@ function buildCsvContent(records) {
     'source_url',
   ];
 
-  const slotLabels = ['Left', 'Center (Anchor)', 'Right'];
+  const slotLabels = ['Left', 'Center', 'Right'];
 
   const rows = records.map((r) => {
-    const wallNumber = Math.floor(r.indexInRoom / 3) + 1;
-    const wallPosition = slotLabels[r.indexInRoom % 3] || 'Center';
+    const bayNumber = Math.floor(r.indexInRoom / 3) + 1;
+    const baySlot = slotLabels[r.indexInRoom % 3] || 'Center';
     return [
       r.id,
+      '', // Blank column in CSV so you can mark "yes" / "top" when picking your favorites
       r.roomIndex + 1,
-      r.movement,
-      wallNumber,
-      wallPosition,
+      r.galleryName,
+      bayNumber,
+      baySlot,
       r.title,
       r.artist,
       r.year,
+      r.movement,
       r.subject,
       r.paletteFamily,
       r.yDepth,
       r.medium,
       r.museum,
       r.accessionNumber,
-      r.license,
       r.aspectRatio,
       r.pixelWidth,
       r.pixelHeight,
@@ -374,118 +347,102 @@ async function main() {
   fs.mkdirSync(PUBLIC_ART_DIR, { recursive: true });
   fs.mkdirSync(path.dirname(OUTPUT_TS_PATH), { recursive: true });
 
-  for (const existing of fs.readdirSync(PUBLIC_ART_DIR)) {
-    if (existing.endsWith('.jpg')) {
-      fs.unlinkSync(path.join(PUBLIC_ART_DIR, existing));
-    }
-  }
-
-  const roomBuckets = [[], [], []];
   const seenTitles = new Set();
+  const finalWorks = [];
+  let globalCounter = 0;
 
-  for (const pool of GALLERY_POOLS) {
-    console.log(`\n=== Fetching Gallery 0${pool.roomIndex + 1}: ${pool.movement} (18 Works) ===`);
-    const bucket = roomBuckets[pool.roomIndex];
+  for (const plan of GALLERY_PLANS) {
+    console.log(`\n=== Curating ${plan.galleryName} (target: ${plan.targetCount}) ===`);
+    const candidates = [];
 
-    for (let qIdx = 0; qIdx < pool.queries.length; qIdx++) {
-      if (bucket.length >= 18) break;
-      const q = pool.queries[qIdx];
-
-      const candidates = [];
+    for (const q of plan.clevelandQueries) {
+      if (candidates.length >= plan.targetCount * 3) break;
       try {
-        candidates.push(...(await searchArticBatch(pool, q, qIdx)));
-      } catch {
-        // Ignore transient search error
+        const found = await searchCleveland(q, plan.movement, plan.fallbackYear);
+        candidates.push(...found);
+      } catch (err) {
+        console.warn(`  [Cleveland skip] ${q}: ${err.message}`);
       }
-      if (bucket.length + candidates.length < 18) {
+    }
+
+    if (candidates.length < plan.targetCount * 2) {
+      for (const mq of plan.metQueries) {
+        if (candidates.length >= plan.targetCount * 3) break;
         try {
-          candidates.push(...(await searchClevelandBatch(pool, q, qIdx)));
-        } catch {
-          // Ignore transient search error
-        }
-      }
-
-      for (const cand of candidates) {
-        if (bucket.length >= 18) break;
-        if (!isSafeClothedWork(cand.title, cand.medium)) continue;
-
-        const dedupeKey = `${cand.title.toLowerCase().slice(0, 28)}::${cand.artist.toLowerCase()}`;
-        if (seenTitles.has(dedupeKey)) continue;
-
-        const tmpPath = path.join(PUBLIC_ART_DIR, `tmp-${Date.now()}-${Math.random()}.jpg`);
-        try {
-          const dims = await downloadAndVerifyImage(cand.remoteImageUrl, tmpPath);
-          seenTitles.add(dedupeKey);
-
-          bucket.push({
-            ...cand,
-            roomIndex: pool.roomIndex,
-            tmpPath,
-            aspectRatio: dims.aspectRatio,
-            pixelWidth: dims.width,
-            pixelHeight: dims.height,
-          });
-          console.log(
-            `  [G0${pool.roomIndex + 1} ${bucket.length}/18] "${cand.title}" — ${cand.artist} (${cand.year}) | ${cand.paletteFamily} | Y:${cand.yDepth}`
-          );
-        } catch {
-          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+          const found = await searchMet(mq, plan.movement, plan.fallbackYear);
+          candidates.push(...found);
+        } catch (err) {
+          console.warn(`  [Met skip] ${mq.q}: ${err.message}`);
         }
       }
     }
-  }
 
-  const finalWorks = [];
-  for (let r = 0; r < 3; r++) {
-    const bucket = roomBuckets[r].slice(0, 18);
-    bucket.forEach((item, idxInRoom) => {
-      const globalIdx = finalWorks.length;
-      const fileIndex = String(globalIdx + 1).padStart(2, '0');
+    let collectedForRoom = 0;
+    for (const cand of candidates) {
+      if (collectedForRoom >= plan.targetCount) break;
+
+      const dedupeKey = `${cand.title.toLowerCase().slice(0, 34)}::${cand.artist.toLowerCase()}`;
+      if (seenTitles.has(dedupeKey)) continue;
+
+      const fileIndex = String(globalCounter + 1).padStart(3, '0');
       const fileName = `work-${fileIndex}.jpg`;
-      const finalPath = path.join(PUBLIC_ART_DIR, fileName);
+      const destPath = path.join(PUBLIC_ART_DIR, fileName);
 
-      fs.renameSync(item.tmpPath, finalPath);
+      try {
+        const dims = await downloadAndVerifyImage(cand.remoteImageUrl, destPath);
+        seenTitles.add(dedupeKey);
+        const meta = classifyMetadata(cand.title, cand.artist, globalCounter);
 
-      finalWorks.push({
-        id: `work-${fileIndex}`,
-        globalIndex: globalIdx,
-        roomIndex: r,
-        indexInRoom: idxInRoom,
-        title: item.title,
-        artist: item.artist,
-        year: item.year,
-        movement: item.movement,
-        subject: item.subject,
-        paletteFamily: item.paletteFamily,
-        yDepth: item.yDepth,
-        medium: item.medium,
-        museum: item.museum,
-        accessionNumber: item.accessionNumber,
-        creditLine: item.license,
-        license: item.license,
-        sourceUrl: item.sourceUrl,
-        imageUrl: `/artworks/${fileName}`,
-        aspectRatio: item.aspectRatio,
-        pixelWidth: item.pixelWidth,
-        pixelHeight: item.pixelHeight,
-      });
-    });
+        finalWorks.push({
+          id: `work-${fileIndex}`,
+          globalIndex: globalCounter,
+          roomIndex: plan.roomIndex,
+          galleryName: plan.galleryName,
+          indexInRoom: collectedForRoom,
+          title: cand.title,
+          artist: cand.artist,
+          year: cand.year,
+          movement: cand.movement,
+          subject: meta.subject,
+          paletteFamily: meta.paletteFamily,
+          yDepth: meta.yDepth,
+          medium: cand.medium,
+          museum: cand.museum,
+          accessionNumber: cand.accessionNumber,
+          creditLine: cand.creditLine,
+          license: cand.license,
+          sourceUrl: cand.sourceUrl,
+          imageUrl: `/artworks/${fileName}`,
+          aspectRatio: dims.aspectRatio,
+          pixelWidth: dims.width,
+          pixelHeight: dims.height,
+        });
+
+        globalCounter++;
+        collectedForRoom++;
+        console.log(
+          `  [${globalCounter}/108] ${fileName} — "${cand.title}" (${cand.artist}, ${cand.year})`
+        );
+      } catch {
+        if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+      }
+    }
   }
 
   fs.writeFileSync(OUTPUT_CSV_PATH, buildCsvContent(finalWorks), 'utf-8');
 
-  const tsContent = `// Auto-generated by scripts/fetch-collection.mjs — verified CC0 Impressionism & Post-Impressionism works
+  const tsContent = `// Auto-generated by scripts/fetch-collection.mjs — ${finalWorks.length} verified CC0 Public Domain works
 export type SubjectCategory =
-  | 'Water & Atmosphere'
+  | 'Water & Rivers'
   | 'Gardens & Fields'
-  | 'Modern Paris & Stage'
-  | 'Figures & Interiors';
+  | 'Modern Paris & Theatre'
+  | 'Figures & Intimacy';
 
 export type PaletteFamily =
-  | 'Cerulean & Mist'
+  | 'Cool Mist'
   | 'Sunlit Ochre'
-  | 'Emerald & Garden'
-  | 'Coral & Rose';
+  | 'Warm Rose'
+  | 'Verdant Green';
 
 export type YDepthLevel = 1 | 2 | 3 | 4 | 5;
 
@@ -493,6 +450,7 @@ export interface GeneratedWorkRecord {
   id: string;
   globalIndex: number;
   roomIndex: number;
+  galleryName: string;
   indexInRoom: number;
   title: string;
   artist: string;
@@ -516,7 +474,11 @@ export interface GeneratedWorkRecord {
 export const GENERATED_WORKS: GeneratedWorkRecord[] = ${JSON.stringify(finalWorks, null, 2)};
 `;
   fs.writeFileSync(OUTPUT_TS_PATH, tsContent, 'utf-8');
-  console.log(`\nSaved ${finalWorks.length}/54 Impressionism & Post-Impressionism works to public/collection.csv`);
+
+  console.log(`\nDone! Saved ${finalWorks.length} artworks:`);
+  console.log(`  - Spreadsheet: public/collection.csv`);
+  console.log(`  - Manifest:    data/generatedCollection.ts`);
+  console.log(`  - Images:      public/artworks/work-001.jpg .. work-${String(finalWorks.length).padStart(3, '0')}.jpg`);
 }
 
 main().catch((err) => {

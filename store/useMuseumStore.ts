@@ -47,14 +47,13 @@ const FALLBACK_SEEDS: {
   toneHex: string;
   glowHex: string;
 }[] = [
-  { title: 'Arrival of the Normandy Train, Gare Saint-Lazare', artist: 'Claude Monet', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 4, aspectRatio: 1.33, toneHex: '#8E9AA4', glowHex: '#FFE7B0' },
-  { title: 'Paris Street; Rainy Day', artist: 'Gustave Caillebotte', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Cerulean & Mist', yDepth: 5, aspectRatio: 1.30, toneHex: '#889098', glowHex: '#FFE7B0' },
-  { title: 'Water Lilies', artist: 'Claude Monet', year: 1906, movement: 'High Impressionism', subject: 'Water & Atmosphere', paletteFamily: 'Emerald & Garden', yDepth: 1, aspectRatio: 1.12, toneHex: '#7A9688', glowHex: '#FFE7B0' },
-  { title: 'Two Sisters (On the Terrace)', artist: 'Pierre-Auguste Renoir', year: 1881, movement: 'High Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Coral & Rose', yDepth: 4, aspectRatio: 0.81, toneHex: '#9C8A88', glowHex: '#FFE7B0' },
-  { title: 'The Bedroom', artist: 'Vincent van Gogh', year: 1889, movement: 'Post-Impressionism', subject: 'Figures & Interiors', paletteFamily: 'Sunlit Ochre', yDepth: 3, aspectRatio: 1.26, toneHex: '#8F9AA2', glowHex: '#FFE7B0' },
-  { title: 'A Sunday on La Grande Jatte', artist: 'Georges Seurat', year: 1884, movement: 'Post-Impressionism', subject: 'Modern Paris & Stage', paletteFamily: 'Emerald & Garden', yDepth: 5, aspectRatio: 1.48, toneHex: '#7F9478', glowHex: '#FFE7B0' },
+  { title: 'Arrival of the Normandy Train, Gare Saint-Lazare', artist: 'Claude Monet', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Theatre', paletteFamily: 'Cool Mist', yDepth: 4, aspectRatio: 1.33, toneHex: '#8E9AA4', glowHex: '#FFF0D4' },
+  { title: 'Paris Street; Rainy Day', artist: 'Gustave Caillebotte', year: 1877, movement: 'Early Impressionism', subject: 'Modern Paris & Theatre', paletteFamily: 'Cool Mist', yDepth: 5, aspectRatio: 1.30, toneHex: '#889098', glowHex: '#EFE6D5' },
+  { title: 'Water Lilies', artist: 'Claude Monet', year: 1906, movement: 'High Impressionism', subject: 'Water & Rivers', paletteFamily: 'Verdant Green', yDepth: 1, aspectRatio: 1.12, toneHex: '#7A9688', glowHex: '#E8F2D8' },
+  { title: 'Two Sisters (On the Terrace)', artist: 'Pierre-Auguste Renoir', year: 1881, movement: 'High Impressionism', subject: 'Figures & Intimacy', paletteFamily: 'Warm Rose', yDepth: 4, aspectRatio: 0.81, toneHex: '#9C8A88', glowHex: '#FFE2B0' },
+  { title: 'The Bedroom', artist: 'Vincent van Gogh', year: 1889, movement: 'Post-Impressionism', subject: 'Figures & Intimacy', paletteFamily: 'Sunlit Ochre', yDepth: 3, aspectRatio: 1.26, toneHex: '#8F9AA2', glowHex: '#FFF2D6' },
+  { title: 'A Sunday on La Grande Jatte', artist: 'Georges Seurat', year: 1884, movement: 'Post-Impressionism', subject: 'Modern Paris & Theatre', paletteFamily: 'Verdant Green', yDepth: 5, aspectRatio: 1.48, toneHex: '#7F9478', glowHex: '#FFF1D4' },
 ];
-
 export const WORKS_PER_WALL = 3;
 export const TOTAL_ROOMS = 3;
 export const WALLS_PER_ROOM = GENERATED_WORKS.length >= 54 ? 6 : 4;

@@ -62,60 +62,8 @@ function buildNormalFromHeight(
   return outCanvas;
 }
 
-function drawSubtleDamaskMotif(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  scale: number,
-  strokeStyle: string,
-  fillStyle: string
-) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  ctx.strokeStyle = strokeStyle;
-  ctx.fillStyle = fillStyle;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  ctx.beginPath();
-  ctx.moveTo(0, -52);
-  ctx.quadraticCurveTo(12, -32, 0, -14);
-  ctx.quadraticCurveTo(-12, -32, 0, -52);
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(0, -10);
-  ctx.lineTo(8, 0);
-  ctx.lineTo(0, 10);
-  ctx.lineTo(-8, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  for (const dir of [-1, 1]) {
-    ctx.save();
-    ctx.scale(dir, 1);
-
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(6, -16);
-    ctx.bezierCurveTo(28, -42, 48, -18, 30, -2);
-    ctx.bezierCurveTo(19, 6, 40, 20, 36, 38);
-    ctx.bezierCurveTo(30, 48, 14, 42, 10, 28);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.ellipse(24, 18, 6.5, 2.8, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  ctx.restore();
-}
-
 /**
- * Fine tactile sandstone plaster & whisper-faint damask weave maps (~3.5% contrast).
+ * Isotropic 1:1 Fine Mineral Lime-Plaster PBR Maps (zero horizontal striping).
  */
 export function createWallPlasterMaps(): ArchitecturalPBRSet {
   const size = 512;
@@ -135,75 +83,89 @@ export function createWallPlasterMaps(): ArchitecturalPBRSet {
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  aCtx.fillStyle = '#808080';
+  aCtx.fillStyle = '#E2D6C3';
   aCtx.fillRect(0, 0, size, size);
 
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
 
-  rCtx.fillStyle = '#DCDCDC';
+  rCtx.fillStyle = '#D6D6D6';
   rCtx.fillRect(0, 0, size, size);
 
-  const centers: [number, number][] = [
-    [128, 128],
-    [384, 128],
-    [0, 384],
-    [256, 384],
-    [512, 384],
-  ];
+  // Isotropic circular soft mineral clouding (1:1 aspect ratio so no directional streaks form)
+  for (let i = 0; i < 260; i++) {
+    const cx = hash2(i, 1.3) * size;
+    const cy = hash2(i, 4.7) * size;
+    const rad = 24 + hash2(i, 8.1) * 44;
+    const warm = i % 2 === 0;
 
-  for (const [cx, cy] of centers) {
-    drawSubtleDamaskMotif(
-      aCtx,
-      cx,
-      cy,
-      1.25,
-      'rgba(146, 146, 146, 0.22)',
-      'rgba(144, 144, 144, 0.18)'
-    );
-    drawSubtleDamaskMotif(
-      hCtx,
-      cx,
-      cy,
-      1.25,
-      'rgba(150, 150, 150, 0.36)',
-      'rgba(146, 146, 146, 0.30)'
-    );
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        if (cx + ox < -rad || cx + ox > size + rad || cy + oy < -rad || cy + oy > size + rad) {
+          continue;
+        }
+
+        const ag = aCtx.createRadialGradient(cx + ox, cy + oy, 2, cx + ox, cy + oy, rad);
+        ag.addColorStop(
+          0,
+          warm ? 'rgba(242, 233, 217, 0.14)' : 'rgba(208, 194, 171, 0.12)'
+        );
+        ag.addColorStop(1, 'rgba(226, 214, 195, 0)');
+        aCtx.fillStyle = ag;
+        aCtx.beginPath();
+        aCtx.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
+        aCtx.fill();
+
+        const hg = hCtx.createRadialGradient(cx + ox, cy + oy, 2, cx + ox, cy + oy, rad);
+        hg.addColorStop(0, warm ? 'rgba(142,142,142,0.22)' : 'rgba(114,114,114,0.22)');
+        hg.addColorStop(1, 'rgba(128,128,128,0)');
+        hCtx.fillStyle = hg;
+        hCtx.beginPath();
+        hCtx.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
+        hCtx.fill();
+      }
+    }
   }
 
-  const aImg = aCtx.getImageData(0, 0, size, size);
-  const ad = aImg.data;
+  // Fine isotropic mineral lime grain (1-2px)
   const hImg = hCtx.getImageData(0, 0, size, size);
   const hd = hImg.data;
+  const aImg = aCtx.getImageData(0, 0, size, size);
+  const ad = aImg.data;
+  const rImg = rCtx.getImageData(0, 0, size, size);
+  const rd = rImg.data;
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const idx = (y * size + x) * 4;
-      const weave =
-        (Math.sin((x / 3) * Math.PI * 2) + Math.sin((y / 3) * Math.PI * 2)) * 1.2;
-      const grain = (hash2(x % 256, y % 256) - 0.5) * 4.0;
-
-      const av = Math.min(255, Math.max(0, ad[idx] + weave * 0.35 + grain));
-      ad[idx] = av;
-      ad[idx + 1] = av;
-      ad[idx + 2] = av;
-
-      const hv = Math.min(255, Math.max(0, hd[idx] + weave * 1.0 + grain * 1.1));
+      const g = (hash2(x % 256, y % 256) - 0.5) * 14;
+      const hv = Math.min(255, Math.max(0, hd[idx] + g * 1.2));
       hd[idx] = hv;
       hd[idx + 1] = hv;
       hd[idx + 2] = hv;
+
+      ad[idx] = Math.min(255, Math.max(0, ad[idx] + g * 0.35));
+      ad[idx + 1] = Math.min(255, Math.max(0, ad[idx + 1] + g * 0.33));
+      ad[idx + 2] = Math.min(255, Math.max(0, ad[idx + 2] + g * 0.30));
+
+      const rv = Math.min(255, Math.max(160, rd[idx] - g * 0.8));
+      rd[idx] = rv;
+      rd[idx + 1] = rv;
+      rd[idx + 2] = rv;
     }
   }
-  aCtx.putImageData(aImg, 0, 0);
   hCtx.putImageData(hImg, 0, 0);
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.05, true);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 0.9, true);
 
+  // 18x6 repeat matches ~31m x 4.12m wall aspect ratio (~1.7m square tiles, zero horizontal stretch)
   const configure = (canvas: HTMLCanvasElement, srgb = false) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(9, 3.5);
+    tex.repeat.set(18, 6);
     tex.anisotropy = 4;
     if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
@@ -226,10 +188,10 @@ export function createWallPlasterMaps(): ArchitecturalPBRSet {
 }
 
 /**
- * Warm carved sandstone-limestone maps for classical pilasters (matching image_e1bb26.jpg).
+ * Warm Cream-Travertine & Carved Limestone PBR Maps for Fluted Columns & Archways.
  */
 export function createPillarStoneMaps(): ArchitecturalPBRSet {
-  const size = 256;
+  const size = 512;
 
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = size;
@@ -246,35 +208,38 @@ export function createPillarStoneMaps(): ArchitecturalPBRSet {
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  aCtx.fillStyle = '#C6B498';
+  aCtx.fillStyle = '#DFD2BC';
   aCtx.fillRect(0, 0, size, size);
 
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
 
-  rCtx.fillStyle = '#C4C4C4';
+  rCtx.fillStyle = '#B8B8B8';
   rCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 110; i++) {
-    const x = hash2(i, 2.7) * size;
-    const y = hash2(i, 6.1) * size;
-    const len = 18 + hash2(i, 9.3) * 48;
-    aCtx.strokeStyle =
-      i % 2 === 0 ? 'rgba(255, 246, 228, 0.22)' : 'rgba(112, 92, 68, 0.14)';
-    aCtx.lineWidth = 1.0;
-    aCtx.beginPath();
-    aCtx.moveTo(x, y);
-    aCtx.lineTo(x + len, y);
-    aCtx.stroke();
+  for (let i = 0; i < 240; i++) {
+    const x = hash2(i, 2.3) * size;
+    const y = hash2(i, 6.7) * size;
+    const len = 14 + hash2(i, 9.1) * 54;
+    const hgt = 1 + hash2(i, 12.4) * 2.2;
+    const light = i % 2 === 0;
+
+    aCtx.fillStyle = light
+      ? 'rgba(252, 245, 232, 0.28)'
+      : 'rgba(154, 132, 102, 0.20)';
+    aCtx.fillRect(x, y, len, hgt);
+
+    hCtx.fillStyle = light ? 'rgba(148,148,148,0.36)' : 'rgba(108,108,108,0.36)';
+    hCtx.fillRect(x, y, len, hgt);
   }
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 0.85, true);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.25, true);
 
   const configure = (canvas: HTMLCanvasElement, srgb = false) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 3);
+    tex.repeat.set(1, 4);
     tex.anisotropy = 4;
     if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
@@ -297,11 +262,11 @@ export function createPillarStoneMaps(): ArchitecturalPBRSet {
 }
 
 /**
- * Carved Antique-Gold & Warm Bronze Molding Maps for picture frames in Artwork.tsx.
+ * Lighter Luminous Honey-Gold & Warm Oak-Gilt Museum Frame Maps.
  */
 export function createRichGoldFrameMaps(): ArchitecturalPBRSet {
   const width = 512;
-  const height = 128;
+  const height = 256;
 
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = width;
@@ -318,62 +283,187 @@ export function createRichGoldFrameMaps(): ArchitecturalPBRSet {
   roughCanvas.height = height;
   const rCtx = roughCanvas.getContext('2d')!;
 
-  const goldGrad = aCtx.createLinearGradient(0, 0, 0, height);
-  goldGrad.addColorStop(0.0, '#4A3620');
-  goldGrad.addColorStop(0.14, '#CFA962');
-  goldGrad.addColorStop(0.30, '#785A30');
-  goldGrad.addColorStop(0.52, '#DEC07A');
-  goldGrad.addColorStop(0.74, '#70532A');
-  goldGrad.addColorStop(0.88, '#EBD08C');
-  goldGrad.addColorStop(1.0, '#382716');
-  aCtx.fillStyle = goldGrad;
+  // Lighter honey-gold & warm bronze profile
+  const profileGrad = aCtx.createLinearGradient(0, 0, 0, height);
+  profileGrad.addColorStop(0.00, '#5E3D1C');
+  profileGrad.addColorStop(0.06, '#F4D492');
+  profileGrad.addColorStop(0.12, '#9A6E38');
+  profileGrad.addColorStop(0.19, '#EECA82');
+  profileGrad.addColorStop(0.26, '#8A602E');
+  profileGrad.addColorStop(0.38, '#DFB468');
+  profileGrad.addColorStop(0.56, '#F6DA9C');
+  profileGrad.addColorStop(0.76, '#CFA054');
+  profileGrad.addColorStop(0.87, '#845B2A');
+  profileGrad.addColorStop(0.94, '#E8C278');
+  profileGrad.addColorStop(1.00, '#6A4622');
+  aCtx.fillStyle = profileGrad;
   aCtx.fillRect(0, 0, width, height);
 
-  const hGrad = hCtx.createLinearGradient(0, 0, 0, height);
-  hGrad.addColorStop(0.0, '#2A2A2A');
-  hGrad.addColorStop(0.14, '#D6D6D6');
-  hGrad.addColorStop(0.30, '#505050');
-  hGrad.addColorStop(0.52, '#CECECE');
-  hGrad.addColorStop(0.74, '#4C4C4C');
-  hGrad.addColorStop(0.88, '#E4E4E4');
-  hGrad.addColorStop(1.0, '#222222');
-  hCtx.fillStyle = hGrad;
+  const heightGrad = hCtx.createLinearGradient(0, 0, 0, height);
+  heightGrad.addColorStop(0.00, '#222222');
+  heightGrad.addColorStop(0.06, '#D8D8D8');
+  heightGrad.addColorStop(0.12, '#4A4A4A');
+  heightGrad.addColorStop(0.19, '#E2E2E2');
+  heightGrad.addColorStop(0.26, '#404040');
+  heightGrad.addColorStop(0.56, '#F4F4F4');
+  heightGrad.addColorStop(0.87, '#4C4C4C');
+  heightGrad.addColorStop(0.94, '#D6D6D6');
+  heightGrad.addColorStop(1.00, '#222222');
+  hCtx.fillStyle = heightGrad;
   hCtx.fillRect(0, 0, width, height);
 
-  rCtx.fillStyle = '#525252';
+  rCtx.fillStyle = '#4E4E4E';
   rCtx.fillRect(0, 0, width, height);
 
-  const unit = 32;
-  for (let x = 0; x < width; x += unit) {
-    const cx = x + unit * 0.5;
-    const cy = height * 0.52;
+  const aImg = aCtx.getImageData(0, 0, width, height);
+  const ad = aImg.data;
+  const hImg = hCtx.getImageData(0, 0, width, height);
+  const hd = hImg.data;
+  const rImg = rCtx.getImageData(0, 0, width, height);
+  const rd = rImg.data;
 
-    aCtx.strokeStyle = 'rgba(66, 46, 22, 0.48)';
-    aCtx.lineWidth = 2.4;
-    aCtx.beginPath();
-    aCtx.ellipse(cx, cy, 8, 13, 0, 0, Math.PI * 2);
-    aCtx.stroke();
+  for (let y = 0; y < height; y++) {
+    const rowStreak =
+      Math.sin(y * 0.42) * 0.4 +
+      Math.sin(y * 1.15 + 1.3) * 0.3 +
+      (hash2(0, y) - 0.5) * 0.7;
 
-    aCtx.strokeStyle = '#EBD08A';
-    aCtx.lineWidth = 1.6;
-    aCtx.beginPath();
-    aCtx.ellipse(cx, cy - 1, 7, 11.5, 0, 0, Math.PI * 2);
-    aCtx.stroke();
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const fiber =
+        Math.sin(x * 0.045 + y * 0.38) * 5.0 +
+        rowStreak * 6.5 +
+        (hash2(x % 256, y % 256) - 0.5) * 4.5;
 
-    hCtx.strokeStyle = '#EAEAEA';
-    hCtx.lineWidth = 3.0;
-    hCtx.beginPath();
-    hCtx.ellipse(cx, cy, 7.5, 12, 0, 0, Math.PI * 2);
-    hCtx.stroke();
+      ad[idx] = Math.min(255, Math.max(0, ad[idx] + fiber));
+      ad[idx + 1] = Math.min(255, Math.max(0, ad[idx + 1] + fiber * 0.85));
+      ad[idx + 2] = Math.min(255, Math.max(0, ad[idx + 2] + fiber * 0.65));
+
+      const hv = Math.min(255, Math.max(0, hd[idx] + fiber * 1.2));
+      hd[idx] = hv;
+      hd[idx + 1] = hv;
+      hd[idx + 2] = hv;
+
+      const rv = Math.min(255, Math.max(38, rd[idx] - fiber * 1.0));
+      rd[idx] = rv;
+      rd[idx + 1] = rv;
+      rd[idx + 2] = rv;
+    }
   }
+  aCtx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
 
-  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.85, true);
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 2.0, true);
 
   const configure = (canvas: HTMLCanvasElement, srgb = false) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.repeat.set(5, 1);
+    tex.repeat.set(2.5, 1);
+    tex.anisotropy = 4;
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  const albedoMap = configure(albedoCanvas, true);
+  const normalMap = configure(normalCanvas, false);
+  const roughnessMap = configure(roughCanvas, false);
+
+  return {
+    albedoMap,
+    normalMap,
+    roughnessMap,
+    dispose: () => {
+      albedoMap.dispose();
+      normalMap.dispose();
+      roughnessMap.dispose();
+    },
+  };
+}
+
+/**
+ * Warm Honey-Walnut Parquet Floor PBR Maps (#845B38).
+ */
+export function createPolishedParquetMaps(): ArchitecturalPBRSet {
+  const size = 512;
+
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext('2d')!;
+
+  const heightCanvas = document.createElement('canvas');
+  heightCanvas.width = size;
+  heightCanvas.height = size;
+  const hCtx = heightCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+
+  const aImg = aCtx.createImageData(size, size);
+  const hImg = hCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+
+  const ad = aImg.data;
+  const hd = hImg.data;
+  const rd = rImg.data;
+
+  const plankW = 64;
+  const plankL = 256;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const col = Math.floor(x / plankW);
+      const lx = x % plankW;
+      const stagger = (col % 2) * 128;
+      const sy = (y + stagger) % size;
+      const row = Math.floor(sy / plankL);
+      const ly = sy % plankL;
+
+      const plankId = col * 23 + row * 11;
+      const tone = (hash2(plankId, 3.7) - 0.5) * 0.09;
+      const grain =
+        Math.sin((lx * 0.72 + Math.sin(ly * 0.05 + plankId) * 1.6) * 1.3) * 0.035 +
+        (hash2(Math.floor(lx), Math.floor(ly * 0.5)) - 0.5) * 0.025;
+
+      const isSeam = lx === 0 || ly === 0;
+      const seam = isSeam ? 0.84 : 1.0;
+      const mult = (1.0 + tone + grain) * seam;
+
+      const idx = (y * size + x) * 4;
+      ad[idx] = Math.round(Math.min(255, Math.max(32, 132 * mult)));
+      ad[idx + 1] = Math.round(Math.min(255, Math.max(24, 91 * mult)));
+      ad[idx + 2] = Math.round(Math.min(255, Math.max(16, 56 * mult)));
+      ad[idx + 3] = 255;
+
+      const hVal = isSeam ? 104 : Math.round(132 + grain * 220);
+      hd[idx] = hVal;
+      hd[idx + 1] = hVal;
+      hd[idx + 2] = hVal;
+      hd[idx + 3] = 255;
+
+      const rVal = isSeam ? 168 : Math.round(84 + tone * 130);
+      rd[idx] = rVal;
+      rd[idx + 1] = rVal;
+      rd[idx + 2] = rVal;
+      rd[idx + 3] = 255;
+    }
+  }
+
+  aCtx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  const normalCanvas = buildNormalFromHeight(heightCanvas, 1.15, true);
+
+  const configure = (canvas: HTMLCanvasElement, srgb = false) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(8, 8);
     tex.anisotropy = 4;
     if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
     return tex;

@@ -3,8 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import {
-  createDamaskPlasterMaps,
-  createWarmLimestoneMaps,
+  createPillarStoneMaps,
+  createWallPlasterMaps,
 } from './classicalMaterials';
 
 interface ArchwayProps {
@@ -32,20 +32,20 @@ export const Archway: React.FC<ArchwayProps> = ({
   onEnter,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const portalGlowMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const portalGlowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const [hovered, setHovered] = useState(false);
 
-  const stoneMaps = useMemo(() => createWarmLimestoneMaps(), []);
-  const damaskMaps = useMemo(() => createDamaskPlasterMaps(), []);
+  const stoneMaps = useMemo(() => createPillarStoneMaps(), []);
+  const plasterMaps = useMemo(() => createWallPlasterMaps(), []);
 
   useEffect(() => {
     return () => {
       stoneMaps.dispose();
-      damaskMaps.dispose();
+      plasterMaps.dispose();
     };
-  }, [stoneMaps, damaskMaps]);
+  }, [stoneMaps, plasterMaps]);
 
-  const revealDepth = 0.72;
+  const revealDepth = 0.65;
 
   const {
     bayLayout,
@@ -54,7 +54,7 @@ export const Archway: React.FC<ArchwayProps> = ({
     barrelSoffitGeo,
     vestibuleGeo,
   } = useMemo(() => {
-    const r = wallRadius - 0.14;
+    const r = wallRadius - 0.12;
     const halfArc = wallBayArc * 0.5;
     const edgeX = Math.sin(halfArc) * r;
     const edgeZ = r - Math.cos(halfArc) * r;
@@ -156,17 +156,16 @@ export const Archway: React.FC<ArchwayProps> = ({
     group.visible = Math.abs(wallOffset) <= 2.1;
     if (!group.visible) return;
 
-    const r = wallRadius - 0.14;
+    const r = wallRadius - 0.12;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
     group.position.y = 1.5;
     group.rotation.y = -theta;
 
     if (portalGlowMatRef.current) {
-      const targetEmissive = hovered ? 0.34 : 0.18;
-      portalGlowMatRef.current.emissiveIntensity +=
-        (targetEmissive - portalGlowMatRef.current.emissiveIntensity) *
-        (1 - Math.exp(-dt * 8));
+      const targetOp = hovered ? 1.0 : 0.96;
+      portalGlowMatRef.current.opacity +=
+        (targetOp - portalGlowMatRef.current.opacity) * (1 - Math.exp(-dt * 10));
     }
   });
 
@@ -195,43 +194,52 @@ export const Archway: React.FC<ArchwayProps> = ({
         onEnter();
       }}
     >
-      {/* Subtle 3000K Threshold Downlight */}
-      <pointLight
-        position={[0, 1.35, 0.55]}
-        color="#FFE4B8"
-        intensity={hovered ? 1.8 : 1.2}
-        distance={6.5}
-        decay={2}
-      />
-
-      {/* Symmetric Bay Boundary Warm Walnut Piers (matching Pillar.tsx) */}
+      {/* Symmetric Bay Boundary Warm Limestone Pilasters (matches Pillar.tsx) */}
       {([-1, 1] as const).map((side) => (
         <group
           key={`edge-pilaster-${side}`}
           position={[side * bayLayout.edgeX, 0, bayLayout.edgeZ]}
           rotation={[0, -side * bayLayout.halfArc, 0]}
         >
-          <mesh position={[0, 0, 0.09]}>
-            <boxGeometry args={[0.34, 4.13, 0.32]} />
-            <meshStandardMaterial
-              map={stoneMaps.albedoMap}
-              color="#9A724C"
-              roughness={0.58}
-              metalness={0.05}
-            />
+          <mesh position={[0, -0.01, 0.032]}>
+            <boxGeometry args={[0.34, 3.66, 0.15]} />
+            <meshBasicMaterial color="#7D694E" toneMapped={false} />
           </mesh>
-          <mesh position={[0, 2.09, 0.08]}>
-            <boxGeometry args={[0.31, 0.06, 0.29]} />
-            <meshStandardMaterial color="#1E1712" roughness={0.82} />
+
+          <mesh position={[0, -0.01, 0.052]}>
+            <boxGeometry args={[0.30, 3.62, 0.20]} />
+            <meshBasicMaterial map={stoneMaps.albedoMap} color="#DFCEB2" toneMapped={false} />
           </mesh>
-          <mesh position={[0, -2.09, 0.08]}>
-            <boxGeometry args={[0.31, 0.06, 0.29]} />
-            <meshStandardMaterial color="#1E1712" roughness={0.82} />
+
+          <mesh position={[0, 1.80, 0.06]}>
+            <boxGeometry args={[0.35, 0.022, 0.23]} />
+            <meshBasicMaterial color="#C4A25E" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 1.87, 0.068]}>
+            <boxGeometry args={[0.40, 0.10, 0.27]} />
+            <meshBasicMaterial color="#B59F7E" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 2.00, 0.082]}>
+            <boxGeometry args={[0.48, 0.095, 0.32]} />
+            <meshBasicMaterial color="#A89272" toneMapped={false} />
+          </mesh>
+
+          <mesh position={[0, -1.83, 0.06]}>
+            <boxGeometry args={[0.35, 0.022, 0.23]} />
+            <meshBasicMaterial color="#B89A62" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, -1.96, 0.075]}>
+            <boxGeometry args={[0.44, 0.09, 0.29]} />
+            <meshBasicMaterial color="#6B5840" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, -2.06, 0.085]}>
+            <boxGeometry args={[0.49, 0.11, 0.32]} />
+            <meshBasicMaterial color="#3B2E20" toneMapped={false} />
           </mesh>
         </group>
       ))}
 
-      {/* Warm Greige-Taupe Flanking Wall Returns + Walnut Baseboard + Gallery Plaque */}
+      {/* Warm Stone-Taupe Flanking Wall Returns + Dado + Cream & Walnut Plaque */}
       {([-1, 1] as const).map((side) => (
         <group
           key={`wall-return-${side}`}
@@ -240,45 +248,56 @@ export const Archway: React.FC<ArchwayProps> = ({
         >
           <mesh position={[0, 0, -0.04]}>
             <boxGeometry args={[bayLayout.returnLen + 0.12, 4.25, 0.18]} />
-            <meshStandardMaterial
-              map={damaskMaps.albedoMap}
-              color="#8A8073"
-              roughness={0.86}
-              metalness={0.02}
-            />
+            <meshBasicMaterial map={plasterMaps.albedoMap} color="#F2DFBE" toneMapped={false} />
           </mesh>
 
-          {/* Dark Walnut Baseboard (#241B14) */}
-          <mesh position={[0, -2.03, 0.056]}>
-            <boxGeometry args={[bayLayout.returnLen + 0.12, 0.18, 0.04]} />
-            <meshStandardMaterial color="#241B14" roughness={0.44} metalness={0.05} />
+          <mesh position={[0, 2.04, 0.056]}>
+            <boxGeometry args={[bayLayout.returnLen + 0.12, 0.16, 0.06]} />
+            <meshBasicMaterial color="#9E896B" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 1.88, 0.058]}>
+            <boxGeometry args={[bayLayout.returnLen + 0.12, 0.028, 0.035]} />
+            <meshBasicMaterial color="#C4A25E" toneMapped={false} />
+          </mesh>
+
+          <mesh position={[0, -1.69, 0.052]}>
+            <planeGeometry args={[bayLayout.returnLen + 0.08, 0.86]} />
+            <meshBasicMaterial color="#665640" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, -1.26, 0.056]}>
+            <boxGeometry args={[bayLayout.returnLen + 0.08, 0.042, 0.035]} />
+            <meshBasicMaterial color="#4A3B2B" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, -2.04, 0.054]}>
+            <planeGeometry args={[bayLayout.returnLen + 0.08, 0.16]} />
+            <meshBasicMaterial color="#2B2016" toneMapped={false} />
           </mesh>
 
           {side === 1 && (
-            <group position={[0, 0.18, 0.068]}>
+            <group position={[0, 0.20, 0.068]}>
               <mesh position={[0, -0.014, -0.002]}>
                 <planeGeometry args={[plaqueWidth + 0.05, plaqueHeight + 0.05]} />
                 <meshBasicMaterial
-                  color="#1A130D"
+                  color="#241910"
                   transparent
-                  opacity={0.34}
+                  opacity={0.26}
                   depthWrite={false}
                 />
               </mesh>
 
               <mesh position={[0, 0, 0]}>
                 <boxGeometry args={[plaqueWidth + 0.036, plaqueHeight + 0.036, 0.018]} />
-                <meshStandardMaterial color="#2C1E13" roughness={0.48} metalness={0.1} />
+                <meshBasicMaterial color="#3B2E20" toneMapped={false} />
               </mesh>
 
               <mesh position={[0, 0, 0.010]}>
                 <planeGeometry args={[plaqueWidth + 0.012, plaqueHeight + 0.012]} />
-                <meshStandardMaterial color="#A8864E" roughness={0.38} metalness={0.3} />
+                <meshBasicMaterial color="#C4A25E" toneMapped={false} />
               </mesh>
 
               <mesh position={[0, 0, 0.012]}>
                 <planeGeometry args={[plaqueWidth, plaqueHeight]} />
-                <meshBasicMaterial color="#EFE5CE" toneMapped={false} />
+                <meshBasicMaterial color="#F2E8D2" toneMapped={false} />
               </mesh>
 
               <Text
@@ -321,100 +340,79 @@ export const Archway: React.FC<ArchwayProps> = ({
         </group>
       ))}
 
-      {/* Left & Right Carved Warm Limestone Archway Piers */}
+      {/* Left & Right Warm Carved Limestone Archway Piers (0.65m Deep Reveal) */}
       {([-1, 1] as const).map((side) => (
         <group key={`arch-pier-${side}`} position={[side * 1.02, 0, -0.14]}>
           <mesh position={[0, -0.66, 0]}>
-            <boxGeometry args={[0.42, 2.86, revealDepth]} />
-            <meshStandardMaterial
-              map={stoneMaps.albedoMap}
-              color="#8C7E6C"
-              roughness={0.78}
-              metalness={0.04}
-            />
+            <boxGeometry args={[0.42, 2.92, revealDepth]} />
+            <meshBasicMaterial map={stoneMaps.albedoMap} color="#DFCEB2" toneMapped={false} />
           </mesh>
           <mesh position={[0, 0.78, 0]}>
-            <boxGeometry args={[0.48, 0.09, revealDepth + 0.05]} />
-            <meshStandardMaterial color="#7A6C5B" roughness={0.72} metalness={0.05} />
+            <boxGeometry args={[0.50, 0.10, revealDepth + 0.06]} />
+            <meshBasicMaterial color="#B59F7E" toneMapped={false} />
           </mesh>
-          <mesh position={[0, 0.84, 0]}>
-            <boxGeometry args={[0.50, 0.024, revealDepth + 0.07]} />
-            <meshStandardMaterial color="#9E7E4C" roughness={0.4} metalness={0.3} />
+          <mesh position={[0, 0.845, 0]}>
+            <boxGeometry args={[0.52, 0.026, revealDepth + 0.08]} />
+            <meshBasicMaterial color="#DFC078" toneMapped={false} />
           </mesh>
-          <mesh position={[0, -1.98, 0]}>
+          <mesh position={[0, -2.02, 0]}>
             <boxGeometry args={[0.50, 0.18, revealDepth + 0.06]} />
-            <meshStandardMaterial color="#241B14" roughness={0.45} metalness={0.05} />
+            <meshBasicMaterial color="#3B2E20" toneMapped={false} />
           </mesh>
         </group>
       ))}
 
-      {/* Semicircular Carved Stone Arch Surround + Shaded Barrel Vault + Subtle Warm Vista */}
+      {/* Semicircular Warm Stone & Antique-Gold Arch Surround + Sunlit Next Room (#F2DFB8) */}
       <group position={[0, 0.78, 0.04]}>
         <mesh geometry={spandrelGeo}>
-          <meshStandardMaterial
-            map={stoneMaps.albedoMap}
-            color="#857867"
-            roughness={0.82}
-            metalness={0.03}
-          />
+          <meshBasicMaterial map={stoneMaps.albedoMap} color="#D4C1A3" toneMapped={false} />
         </mesh>
 
         <mesh geometry={archivoltGeo} position={[0, 0, -0.02]}>
-          <meshStandardMaterial
-            map={stoneMaps.albedoMap}
-            color="#968875"
-            roughness={0.75}
-            metalness={0.04}
-          />
+          <meshBasicMaterial map={stoneMaps.albedoMap} color="#E2D1B4" toneMapped={false} />
         </mesh>
 
-        {/* Muted Bronze Keystone */}
         <mesh position={[0, 0.89, 0.12]}>
-          <boxGeometry args={[0.17, 0.21, 0.28]} />
-          <meshStandardMaterial color="#9E7E4C" roughness={0.4} metalness={0.3} />
+          <boxGeometry args={[0.18, 0.22, 0.28]} />
+          <meshBasicMaterial color="#DFC078" toneMapped={false} />
         </mesh>
 
-        {/* Arch Entablature Cornice */}
         <mesh position={[0, 1.18, 0.06]}>
-          <boxGeometry args={[2.54, 0.12, 0.34]} />
-          <meshStandardMaterial color="#7C6E5D" roughness={0.76} metalness={0.04} />
+          <boxGeometry args={[2.54, 0.13, 0.34]} />
+          <meshBasicMaterial color="#B59F7E" toneMapped={false} />
         </mesh>
-        <mesh position={[0, 1.108, 0.06]}>
-          <boxGeometry args={[2.56, 0.02, 0.35]} />
-          <meshStandardMaterial color="#9E7E4C" roughness={0.4} metalness={0.3} />
+        <mesh position={[0, 1.105, 0.06]}>
+          <boxGeometry args={[2.56, 0.022, 0.35]} />
+          <meshBasicMaterial color="#C4A25E" toneMapped={false} />
         </mesh>
 
-        {/* Deep Shaded Walnut-Stone Barrel Arch Soffit */}
+        {/* 0.65m Deep Curved Barrel Arch Reveal Soffit */}
         <mesh geometry={barrelSoffitGeo} position={[0, 0, -revealDepth * 0.5 + 0.14]}>
-          <meshStandardMaterial
-            color="#4C3E30"
-            roughness={0.84}
-            side={THREE.BackSide}
-          />
+          <meshBasicMaterial color="#8A765A" side={THREE.BackSide} toneMapped={false} />
         </mesh>
 
-        {/* Calm Warm-Lit Next Gallery Vista (subtle warm stone depth, never neon yellow) */}
+        {/* Warm Sunlit Next Gallery Beyond (#F2DFB8) */}
         <mesh geometry={vestibuleGeo} position={[0, 0, -revealDepth + 0.14]}>
-          <meshStandardMaterial
+          <meshBasicMaterial
             ref={portalGlowMatRef}
-            color="#9A8972"
-            emissive="#D9BE93"
-            emissiveIntensity={0.18}
-            roughness={0.85}
+            color="#F2DFB8"
+            transparent
+            opacity={0.98}
+            toneMapped={false}
           />
         </mesh>
 
-        {/* Honed Stone Threshold Floor */}
-        <mesh position={[0, -2.06, -revealDepth * 0.5 + 0.14]}>
+        {/* Warm Sunlit Threshold Floor Spill */}
+        <mesh position={[0, -2.08, -revealDepth * 0.5 + 0.14]}>
           <boxGeometry args={[1.64, 0.04, revealDepth]} />
-          <meshStandardMaterial color="#7E7263" roughness={0.42} metalness={0.05} />
+          <meshBasicMaterial color="#E5CFA5" toneMapped={false} />
         </mesh>
 
         <Text
           font={SERIF_FONT_URL}
           position={[0, 1.18, 0.24]}
-          fontSize={0.044}
-          color="#EFE5CE"
+          fontSize={0.046}
+          color="#2E2118"
           anchorX="center"
           anchorY="middle"
         >
@@ -422,10 +420,10 @@ export const Archway: React.FC<ArchwayProps> = ({
         </Text>
       </group>
 
-      {/* Dark Walnut Threshold Sill */}
-      <mesh position={[0, -2.02, -0.08]}>
+      {/* Warm Walnut Threshold Step */}
+      <mesh position={[0, -2.06, -0.08]}>
         <boxGeometry args={[1.68, 0.05, revealDepth + 0.06]} />
-        <meshStandardMaterial color="#2C2016" roughness={0.46} metalness={0.06} />
+        <meshBasicMaterial color="#4A3B2B" toneMapped={false} />
       </mesh>
     </group>
   );

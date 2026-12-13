@@ -21,9 +21,9 @@ interface ArtworkProps {
 }
 
 const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
-  0: -0.172,
+  0: -0.160,
   1: 0,
-  2: 0.172,
+  2: 0.160,
 };
 
 const SERIF_FONT_URL =
@@ -48,7 +48,7 @@ const SHADOW_FRAG = `
     float dist = length(boxQ) / 0.18;
     float underBias = 0.68 + 0.52 * smoothstep(0.30, 0.88, 1.0 - vUv.y);
     float alpha = exp(-dist * dist * 3.5) * uShadowOpacity * underBias;
-    gl_FragColor = vec4(0.14, 0.10, 0.06, alpha);
+    gl_FragColor = vec4(0.14, 0.09, 0.05, alpha);
   }
 `;
 
@@ -114,6 +114,17 @@ function createMiteredFrameGeometry(
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.computeVertexNormals();
   return geo;
+}
+
+/** Prevents blank white canvases when an Open Access image is loading or unavailable */
+function getSafeOilToneHex(work: ArtworkItem): string {
+  const palette = ['#6A5A46', '#566468', '#786248', '#4F5A4E', '#7A5B44', '#58606E'];
+  const raw = (work.toneHex || '').trim().toUpperCase();
+  if (!raw || raw.startsWith('#F') || raw.startsWith('#E') || raw === '#FFFFFF') {
+    const hash = work.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+    return palette[hash % palette.length];
+  }
+  return raw;
 }
 
 const iiifUrlCache = new Map<string, string>();
@@ -226,8 +237,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
   }, [work]);
 
   const isCenterSlot = work.slotInWall === 1;
-  const maxHeight = isCenterSlot ? 1.46 : 1.32;
-  const maxWidth = isCenterSlot ? 1.86 : 1.68;
+  const maxHeight = isCenterSlot ? 1.52 : 1.38;
+  const maxWidth = isCenterSlot ? 1.92 : 1.74;
 
   let width = maxHeight * work.aspectRatio;
   let height = maxHeight;
@@ -236,9 +247,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
     height = width / work.aspectRatio;
   }
 
-  // Clean, continuous 45°-mitered stepped antique-gold museum frame (image_73c1c4.png)
+  // Stepped honey-gold & wood-grained museum frame matching image_0a98ef.jpg
   const rabbetGap = 0.008;
-  const railWidth = 0.092;
+  const railWidth = 0.094;
   const outerW = width + (rabbetGap + railWidth) * 2;
   const outerH = height + (rabbetGap + railWidth) * 2;
 
@@ -248,17 +259,18 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
     const goldGeo = createMiteredFrameGeometry(inW, inH, [
       [0.0, 0.036],
-      [0.014, 0.048],
-      [0.026, 0.042],
-      [0.060, 0.060],
-      [0.076, 0.070],
-      [0.084, 0.054],
+      [0.012, 0.048],
+      [0.022, 0.042],
+      [0.034, 0.052],
+      [0.058, 0.068],
+      [0.076, 0.062],
+      [0.085, 0.054],
     ]);
 
     const outerGeo = createMiteredFrameGeometry(inW, inH, [
-      [0.082, 0.056],
-      [0.092, 0.064],
-      [0.092, 0.0],
+      [0.083, 0.056],
+      [0.094, 0.066],
+      [0.094, 0.0],
     ]);
 
     return { goldMoldingGeo: goldGeo, darkOuterGeo: outerGeo };
@@ -277,7 +289,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
   const shadowUniforms = useMemo(
     () => ({
-      uShadowOpacity: { value: 0.44 },
+      uShadowOpacity: { value: 0.48 },
     }),
     []
   );
@@ -295,13 +307,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
     }
 
     const liftZ = isInspected ? 0.42 : isHovered ? 0.09 : 0;
-    const r = wallRadius - 0.10 - liftZ;
+    const r = wallRadius - 0.06 - liftZ;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
     group.position.y = isInspected ? 1.56 : 1.54;
     group.rotation.y = -theta;
 
-    // On artwork click (isInspected), fit cleanly to ~78% of viewport height without overflowing top/bottom
     let targetScale = isHovered ? 1.045 : isWallActive ? 1.0 : 0.94;
     if (isInspected) {
       const perspCam = camera as THREE.PerspectiveCamera;
@@ -315,7 +326,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
     group.scale.set(scaleRef.current, scaleRef.current, 1);
 
     const isHero = isHovered || isInspected;
-    const targetBrightness = hasFocusedWork && !isHero ? 0.52 : 1.0;
+    const targetBrightness = hasFocusedWork && !isHero ? 0.55 : 1.0;
     brightnessRef.current +=
       (targetBrightness - brightnessRef.current) * (1 - Math.exp(-dt * 10));
     if (canvasMatRef.current) {
@@ -324,7 +335,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
     }
 
     if (shadowMatRef.current) {
-      const targetShadow = isHero ? 0.54 : 0.42;
+      const targetShadow = isHero ? 0.58 : 0.46;
       shadowMatRef.current.uniforms.uShadowOpacity.value +=
         (targetShadow - shadowMatRef.current.uniforms.uShadowOpacity.value) *
         (1 - Math.exp(-dt * 10));
@@ -337,7 +348,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
       (targetLabelOp - labelOpacityRef.current) * (1 - Math.exp(-dt * labelRate));
 
     const op = labelOpacityRef.current;
-    if (cardShadowMatRef.current) cardShadowMatRef.current.opacity = op * 0.26;
+    if (cardShadowMatRef.current) cardShadowMatRef.current.opacity = op * 0.28;
     if (cardBgMatRef.current) cardBgMatRef.current.opacity = op * 0.96;
     if (titleTextRef.current) titleTextRef.current.fillOpacity = op;
     if (metaTextRef.current) metaTextRef.current.fillOpacity = op * 0.9;
@@ -345,6 +356,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
   const shortTitle =
     work.title.length > 36 ? `${work.title.slice(0, 34).trim()}…` : work.title;
+  const fallbackOilHex = useMemo(() => getSafeOilToneHex(work), [work]);
 
   return (
     <group
@@ -363,7 +375,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onClickArtwork();
       }}
     >
-      {/* Directional wall drop-shadow behind the frame */}
+      {/* Directional drop-shadow cast onto the creamish boiserie wall */}
       <mesh position={[0.016, -0.02, -0.002]}>
         <planeGeometry args={[outerW * 1.28, outerH * 1.28]} />
         <shaderMaterial
@@ -376,29 +388,30 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* Dark Patinated Walnut-Bronze Outer Frame Shell & Shadow Rabbet */}
-      <mesh geometry={darkOuterGeo} castShadow>
-        <meshStandardMaterial color="#332417" roughness={0.52} metalness={0.22} />
-      </mesh>
-      <mesh position={[0, 0, 0.035]}>
-        <planeGeometry args={[width + rabbetGap * 2, height + rabbetGap * 2]} />
-        <meshBasicMaterial color="#18110B" toneMapped={false} />
-      </mesh>
+      {/* Dark Walnut Outer Frame Shell & Deep Shadow Rabbet (image_0a98ef.jpg) */}
+      {/* Warm Walnut-Bronze Outer Frame Shell & Deep Shadow Rabbet */}
+   <mesh geometry={darkOuterGeo} castShadow>
+     <meshStandardMaterial color="#6E4C28" roughness={0.44} metalness={0.28} />
+   </mesh>
+   <mesh position={[0, 0, 0.035]}>
+     <planeGeometry args={[width + rabbetGap * 2, height + rabbetGap * 2]} />
+     <meshBasicMaterial color="#24160A" toneMapped={false} />
+   </mesh>
 
-      {/* Clean Continuous 45°-Mitered Stepped Antique-Gold Molding (zero boxy patches) */}
-      <mesh geometry={goldMoldingGeo} castShadow receiveShadow>
-        <meshStandardMaterial
-          map={goldMaps.albedoMap}
-          normalMap={goldMaps.normalMap}
-          normalScale={new THREE.Vector2(1.15, 1.15)}
-          roughnessMap={goldMaps.roughnessMap}
-          color="#DFC07C"
-          roughness={0.32}
-          metalness={0.78}
-        />
-      </mesh>
+   {/* Lighter Luminous Honey-Gold Stepped Molding */}
+   <mesh geometry={goldMoldingGeo} castShadow receiveShadow>
+     <meshStandardMaterial
+       map={goldMaps.albedoMap}
+       normalMap={goldMaps.normalMap}
+       normalScale={new THREE.Vector2(1.2, 1.2)}
+       roughnessMap={goldMaps.roughnessMap}
+       color="#FFF4D4"
+       roughness={0.32}
+       metalness={0.54}
+     />
+   </mesh>
 
-      {/* Unlit True-Color Artwork Surface */}
+      {/* Unlit True-Color Artwork Surface (never blank white) */}
       <mesh position={[0, 0, 0.039]}>
         <planeGeometry args={[width, height]} />
         {texture ? (
@@ -409,7 +422,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
             toneMapped={false}
           />
         ) : (
-          <meshBasicMaterial ref={canvasMatRef} color={work.toneHex} toneMapped={false} />
+          <meshBasicMaterial ref={canvasMatRef} color={fallbackOilHex} toneMapped={false} />
         )}
       </mesh>
 
@@ -419,9 +432,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
           <planeGeometry args={[cardWidth + 0.022, cardHeight + 0.022]} />
           <meshBasicMaterial
             ref={cardShadowMatRef}
-            color="#1A120B"
+            color="#24170C"
             transparent
-            opacity={labelsVisible ? 0.26 : 0}
+            opacity={labelsVisible ? 0.28 : 0}
             depthWrite={false}
           />
         </mesh>

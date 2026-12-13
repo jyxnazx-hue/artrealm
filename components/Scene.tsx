@@ -95,7 +95,7 @@ export const Scene: React.FC = () => {
     'Gallery Motion & Curve',
     {
       wallRadius: { value: 15, min: 11, max: 24, step: 0.5 },
-      wallBayArc: { value: 0.55, min: 0.44, max: 0.66, step: 0.01 },
+      wallBayArc: { value: 0.50, min: 0.44, max: 0.66, step: 0.01 },
       smoothTime: { value: 0.30, min: 0.18, max: 0.55, step: 0.01 },
       maxWallsPerSec: { value: 2.2, min: 1.0, max: 2.8, step: 0.05 },
     }
@@ -510,9 +510,11 @@ export const Scene: React.FC = () => {
 
       {/* cursor: none applied ONLY over the WebGL canvas */}
       <Canvas
-        style={{ cursor: 'none' }}
         dpr={[0.85, 1.25]}
-        camera={{ position: [0, 1.5, 6.85], fov: 42.5, near: 0.1, far: 60 }}
+        camera={{ position: [0, 1.5, 6.35], fov: 41, near: 0.1, far: 60 }}
+        onPointerMissed={() => {
+          if (inspectedWork) setInspectedWork(null);
+        }}
       >
         <color attach="background" args={['#2E2118']} />
         <hemisphereLight args={['#FFF4E0', '#3A2A1E', 0.95]} />

@@ -279,8 +279,8 @@ export const CameraRig: React.FC<CameraRigProps> = ({
 
     let targetX = atThreshold ? 0 : pointer.x * 0.14;
     let targetY = atThreshold ? 1.5 : 1.5 + pointer.y * 0.055;
-    const targetZ = atThreshold ? 5.4 : 6.85;
-    const targetFov = atThreshold ? 38 : 42.5;
+    const targetZ = 6.35;
+    const targetFov = 41;
     let targetLookX = targetX * 0.35;
     let targetLookY = 1.5;
 
