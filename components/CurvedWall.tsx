@@ -82,6 +82,27 @@ const WALL_FRAG = `
   uniform float uDoorway1;
   uniform float uDoorway2;
 
+  vec3 srgbToLinear(vec3 c) {
+    return pow(max(c, vec3(0.0)), vec3(2.2));
+  }
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float softNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
   void main() {
     float u = vWallUv.x;
     float v = vWallUv.y;
@@ -97,20 +118,26 @@ const WALL_FRAG = `
       discard;
     }
 
-    // Fine tactile limestone plaster & whisper-faint damask texture
-    vec2 motifUv = vec2(globalBay * 3.0, v * 3.6);
+    // Subtle Venetian limewash plaster clouding + fine mineral texture (Ref 1 & 2)
+    vec2 motifUv = vec2(globalBay * 2.8, v * 3.2);
     float motif = texture2D(uPlasterMap, motifUv).r;
-    float texMod = 0.96 + (motif - 0.5) * 0.08;
+    float cloud = softNoise(vec2(globalBay * 3.4, v * 4.2)) * 0.65
+                + softNoise(vec2(globalBay * 8.5, v * 9.5)) * 0.35;
+    float texMod = 0.93 + (motif - 0.5) * 0.08 + (cloud - 0.5) * 0.08;
 
-    // Mid-tone warm sandstone & brown palette calibrated to image_e1bb26.jpg
-    vec3 midSandstone = vec3(0.690, 0.624, 0.525); // #B09F86
-    vec3 upperLit     = vec3(0.775, 0.710, 0.608); // #C6B59B
-    vec3 edgeBrown    = vec3(0.529, 0.463, 0.373); // #87765F
+    // Exact Reference 1-3 mineral greige-taupe plaster palette (in sRGB, converted to linear below)
+    vec3 plasterShadow = vec3(0.471, 0.435, 0.388); // #786F63
+    vec3 plasterBase   = vec3(0.541, 0.502, 0.451); // #8A8073
+    vec3 plasterLight  = vec3(0.608, 0.569, 0.514); // #9B9183
+    vec3 coveGlowTint  = vec3(0.845, 0.785, 0.690); // #D7C8B0 warm 3000K cove wash
 
-    float topWash = smoothstep(0.42, 0.94, v);
-    vec3 col = mix(midSandstone, upperLit, topWash * 0.42) * texMod;
+    vec3 col = mix(plasterShadow, plasterBase, smoothstep(0.18, 0.78, cloud)) * texMod;
 
-    // Soft warm overhead spotlight pools above each of the 3 artworks
+    // Architectural ceiling cove wash grazing down from top of wall (Ref 1)
+    float coveWash = pow(smoothstep(0.68, 0.995, v), 1.6);
+    col = mix(col, coveGlowTint * texMod, coveWash * 0.48);
+
+    // Focused 3000K museum spotlight pools centered on each of the 3 artworks (Ref 1 & 2)
     float localBayTheta = mod(theta + uScrollPhase * uBayArc + uBayArc * 0.5, uBayArc) - uBayArc * 0.5;
     float slots[3];
     slots[0] = -0.172;
@@ -120,67 +147,132 @@ const WALL_FRAG = `
     float spotPool = 0.0;
     if (nearestDoorDist > 0.48) {
       for (int i = 0; i < 3; i++) {
-        float halfW = (i == 1) ? 0.125 : 0.112;
+        float halfW = (i == 1) ? 0.118 : 0.105;
         float ex = (localBayTheta - slots[i]) / halfW;
-        float taper = mix(0.72, 1.15, smoothstep(0.88, 0.34, v));
-        float ey = (v - 0.56) / 0.34;
+        float taper = mix(0.68, 1.12, smoothstep(0.86, 0.32, v));
+        float ey = (v - 0.55) / 0.31;
         float d = length(vec2(ex / taper, ey));
-        spotPool = max(spotPool, exp(-d * d * 2.0));
+        spotPool = max(spotPool, exp(-d * d * 2.35));
       }
     }
 
     float hoverTheta = (uHoverU - 0.5) * uArcAngle;
-    float hEx = (theta - hoverTheta) / 0.12;
-    float hEy = (v - 0.54) / 0.30;
-    float hoverPool = exp(-(hEx * hEx + hEy * hEy) * 2.2) * uHoverActive;
+    float hEx = (theta - hoverTheta) / 0.11;
+    float hEy = (v - 0.54) / 0.28;
+    float hoverPool = exp(-(hEx * hEx + hEy * hEy) * 2.4) * uHoverActive;
 
-    vec3 warmCreamSpot = vec3(0.835, 0.769, 0.659); // #D5C4A8
-    col = mix(col, warmCreamSpot * texMod, clamp(spotPool * 0.44 + hoverPool * 0.24, 0.0, 0.65));
+    vec3 warmSpotTint = vec3(0.765, 0.706, 0.616); // #C3B49D
+    col = mix(col, warmSpotTint * texMod, clamp(spotPool * 0.52 + hoverPool * 0.24, 0.0, 0.68));
 
-    // Gentle warm brown vignette toward left & right edges (mid-tones, never black)
+    // Architectural depth vignette toward left/right peripheral bays (Ref 2)
     float edgeDist = abs(u - 0.5) * 2.0;
-    float edgeFalloff = smoothstep(0.52, 1.06, edgeDist);
-    col = mix(col, edgeBrown, edgeFalloff * 0.48);
+    float edgeFalloff = smoothstep(0.46, 1.04, edgeDist);
+    col = mix(col, vec3(0.325, 0.294, 0.255), edgeFalloff * 0.56); // #534B41
 
-    // Lower Wainscot Dado Band (0.86m = v 0.202) + Recessed Panels + Warm Brown Skirting
-    float dadoTopV = 0.202;
-    float skirtTopV = 0.038;
+    // Subtle lower architectural wainscot shadow line & dark espresso baseboard (Ref 1)
+    float dadoLineV = 0.165;
+    float dadoShadow = exp(-abs(v - dadoLineV) * 240.0) * 0.14;
+    col *= (1.0 - dadoShadow);
 
-    if (v < dadoTopV) {
-      float subPanel = fract(globalBay * 3.0);
-      float inX = smoothstep(0.08, 0.11, subPanel) * smoothstep(0.92, 0.89, subPanel);
-      float inY = smoothstep(0.056, 0.072, v) * smoothstep(0.180, 0.164, v);
-      float panelInset = inX * inY;
-
-      vec3 dadoBase = vec3(0.580, 0.510, 0.412);   // #948269
-      vec3 dadoRecess = vec3(0.522, 0.455, 0.365); // #85745D
-      float railAo = exp(-max(0.0, dadoTopV - v) * 130.0) * 0.14;
-      col = mix(dadoBase, dadoRecess, panelInset) * (1.0 - railAo) * (1.0 - edgeFalloff * 0.25);
-    }
-
-    // Warm mid-dark brown skirting board (#594836)
+    // Dark espresso-walnut baseboard trim (#241B14)
+    float skirtTopV = 0.044;
     float onSkirt = smoothstep(skirtTopV + 0.003, skirtTopV - 0.003, v);
-    col = mix(col, vec3(0.349, 0.282, 0.212), onSkirt);
+    vec3 baseboardCol = vec3(0.141, 0.106, 0.078); // #241B14
+    col = mix(col, baseboardCol, onSkirt);
 
-    // Subtle crevice shadow under upper crown cornice
-    float corniceAo = exp(-max(0.0, 0.93 - v) * 90.0) * step(v, 0.93) * 0.12;
-    col *= (1.0 - corniceAo);
+    // Subtle shadow just under upper cove reveal
+    float topShadow = smoothstep(0.965, 1.0, v) * 0.28;
+    col *= (1.0 - topShadow);
 
-    gl_FragColor = vec4(col * uDoorwayShade, 1.0);
+    // Convert calibrated sRGB palette to linear before Three.js <colorspace_fragment>
+    vec3 linearCol = srgbToLinear(col * uDoorwayShade);
+    gl_FragColor = vec4(linearCol, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+const FLOOR_VERT = `
+  varying vec3 vLocalPos;
+  void main() {
+    vLocalPos = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const FLOOR_FRAG = `
+  precision highp float;
+  varying vec3 vLocalPos;
+
+  uniform float uScrollPhase;
+  uniform float uBayArc;
+  uniform float uWallRadius;
+
+  vec3 srgbToLinear(vec3 c) {
+    return pow(max(c, vec3(0.0)), vec3(2.2));
+  }
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    return fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+
+  void main() {
+    // vLocalPos is in plane coordinates before -PI/2 X rotation:
+    // worldX = vLocalPos.x, worldZ = -vLocalPos.y + wallRadius
+    vec2 worldXZ = vec2(vLocalPos.x, -vLocalPos.y);
+    float distFromCenter = length(worldXZ);
+    float angle = atan(worldXZ.x, -worldXZ.y); // 0 at front center wall
+
+    // Subtle honed limestone / microcement mineral variation (#9C9284 / #867C6F / #B0A698)
+    vec2 slabCoord = vec2((angle + uScrollPhase * uBayArc) * uWallRadius * 0.55, distFromCenter * 0.55);
+    float mineral = noise(slabCoord * 1.4) * 0.65 + noise(slabCoord * 3.8) * 0.35;
+
+    vec3 stoneDark  = vec3(0.460, 0.422, 0.372); // #756C5F
+    vec3 stoneBase  = vec3(0.565, 0.525, 0.470); // #908678
+    vec3 stoneLight = vec3(0.655, 0.612, 0.552); // #A79C8D
+
+    vec3 col = mix(stoneDark, stoneBase, smoothstep(0.2, 0.75, mineral));
+
+    // Subtle architectural stone slab grid joints
+    vec2 grid = abs(fract(slabCoord) - 0.5);
+    float joint = 1.0 - smoothstep(0.482, 0.498, max(grid.x, grid.y));
+    col *= (0.93 + 0.07 * joint);
+
+    // Warm gallery light pool near the hero wall & center floor (Ref 1 & 2)
+    float radialLight = exp(-pow((distFromCenter - (uWallRadius - 2.4)) * 0.24, 2.0));
+    float centerGlow = exp(-pow(worldXZ.x * 0.16, 2.0));
+    col = mix(col, stoneLight, clamp(radialLight * 0.55 + centerGlow * 0.22, 0.0, 0.72));
+
+    // Soft falloff into peripheral shadow
+    float outerFade = smoothstep(uWallRadius * 0.45, uWallRadius * 1.15, distFromCenter);
+    col = mix(col, vec3(0.26, 0.23, 0.20), outerFade * 0.65);
+
+    gl_FragColor = vec4(srgbToLinear(col), 1.0);
     #include <colorspace_fragment>
   }
 `;
 
 export const CurvedWall: React.FC<CurvedWallProps> = ({
   wallRadius,
-  wallBayArc = 0.51,
+  wallBayArc = 0.55,
   springPosRef,
   hoveredAngleRef,
   doorwayLightDipRef,
   doorwayGlobalWalls = [4, 9],
 }) => {
   const wallHeight = 4.25;
-  const arcAngle = Math.PI * 0.62;
+  const arcAngle = Math.PI * 0.72;
   const halfH = wallHeight * 0.5;
 
   const plasterMaps = useMemo(() => createWallPlasterMaps(), []);
@@ -204,22 +296,32 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     [plasterMaps.albedoMap, arcAngle, wallBayArc, doorwayGlobalWalls]
   );
 
+  const floorUniforms = useMemo(
+    () => ({
+      uScrollPhase: { value: 0 },
+      uBayArc: { value: wallBayArc },
+      uWallRadius: { value: wallRadius },
+    }),
+    [wallBayArc, wallRadius]
+  );
+
   const {
     cylinderGeo,
-    crownCorniceGeo,
-    giltAstragalGeo,
-    chairRailGeo,
-    ceilingBandGeo,
-    floorBandGeo,
+    baseboardGeo,
+    coveLipGeo,
+    ceilingDeckGeo,
+    ceilingSoffitGeo,
+    cofferSlats,
+    floorDiscGeo,
   } = useMemo(() => {
     const thetaStart = Math.PI - arcAngle * 0.5;
-    const ringStart = Math.PI * 0.5 - arcAngle * 0.65;
+    const ringStart = Math.PI * 0.5 - arcAngle * 0.6;
 
     const mainWall = new THREE.CylinderGeometry(
       wallRadius,
       wallRadius,
       wallHeight,
-      96,
+      112,
       1,
       true,
       thetaStart,
@@ -227,62 +329,64 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     );
     mainWall.scale(-1, 1, 1);
 
-    // Subtle carved sandstone crown cornice at top of wall
-    const crownCornice = buildSweptMouldingGeometry(wallRadius, arcAngle, [
+    // Stepped Dark Walnut Baseboard Moulding (#241B14)
+    const baseboard = buildSweptMouldingGeometry(wallRadius, arcAngle, [
+      [0.0, -halfH],
+      [0.045, -halfH],
+      [0.045, -halfH + 0.14],
+      [0.028, -halfH + 0.17],
+      [0.0, -halfH + 0.185],
+    ]);
+
+    // Recessed Upper Cove Shadow Lip (separating wall top from dark charcoal ceiling soffit)
+    const coveLip = buildSweptMouldingGeometry(wallRadius, arcAngle, [
       [0.0, halfH],
-      [0.13, halfH],
-      [0.13, halfH - 0.045],
-      [0.095, halfH - 0.065],
-      [0.095, halfH - 0.11],
-      [0.05, halfH - 0.14],
-      [0.0, halfH - 0.16],
+      [0.24, halfH],
+      [0.24, halfH + 0.08],
+      [0.0, halfH + 0.08],
     ]);
 
-    // Delicate warm bronze-gold astragal line below cornice
-    const giltAstragal = buildSweptMouldingGeometry(wallRadius, arcAngle, [
-      [0.0, halfH - 0.22],
-      [0.028, halfH - 0.228],
-      [0.034, halfH - 0.24],
-      [0.028, halfH - 0.252],
-      [0.0, halfH - 0.26],
-    ]);
+    // Full Matte Charcoal Ceiling Deck (#171513)
+    const ceilingDeck = new THREE.CircleGeometry(wallRadius + 1.2, 96);
 
-    // Warm brown dado chair rail
-    const dadoY = -halfH + 0.86;
-    const chairRail = buildSweptMouldingGeometry(wallRadius, arcAngle, [
-      [0.0, dadoY + 0.03],
-      [0.046, dadoY + 0.022],
-      [0.056, dadoY],
-      [0.046, dadoY - 0.022],
-      [0.0, dadoY - 0.03],
-    ]);
-
-    const innerR = Math.max(1, wallRadius - 7.5);
-    const ceilingBand = new THREE.RingGeometry(
-      innerR,
-      wallRadius + 0.5,
-      72,
+    // Perimeter Dropped Charcoal Soffit Ring framing the central walnut coffer bay (Ref 1)
+    const soffitInnerR = Math.max(3.5, wallRadius - 4.4);
+    const ceilingSoffit = new THREE.RingGeometry(
+      soffitInnerR,
+      wallRadius - 0.22,
+      96,
       1,
       ringStart,
-      arcAngle * 1.3
+      arcAngle * 1.2
     );
 
-    const floorBand = new THREE.RingGeometry(
-      innerR,
-      wallRadius + 0.5,
-      72,
-      1,
-      ringStart,
-      arcAngle * 1.3
-    );
+    // Warm Walnut Coffered Ceiling Beams / Slats (#4B3625) across the gallery bay (Ref 1 & 2)
+    const slats: { x: number; z: number; width: number }[] = [];
+    const slatCount = 14;
+    const zStart = -wallRadius + 1.3;
+    const zEnd = -wallRadius + 6.4;
+    for (let i = 0; i < slatCount; i++) {
+      const t = i / (slatCount - 1);
+      const z = zStart + t * (zEnd - zStart);
+      const maxHalfChord = Math.sqrt(Math.max(1, (wallRadius - 0.6) ** 2 - z * z));
+      slats.push({
+        x: 0,
+        z,
+        width: Math.min(13.5, maxHalfChord * 1.65),
+      });
+    }
+
+    // Full Honed Limestone Gallery Floor
+    const floorDisc = new THREE.CircleGeometry(wallRadius + 1.2, 96);
 
     return {
       cylinderGeo: mainWall,
-      crownCorniceGeo: crownCornice,
-      giltAstragalGeo: giltAstragal,
-      chairRailGeo: chairRail,
-      ceilingBandGeo: ceilingBand,
-      floorBandGeo: floorBand,
+      baseboardGeo: baseboard,
+      coveLipGeo: coveLip,
+      ceilingDeckGeo: ceilingDeck,
+      ceilingSoffitGeo: ceilingSoffit,
+      cofferSlats: slats,
+      floorDiscGeo: floorDisc,
     };
   }, [wallRadius, wallHeight, arcAngle, halfH]);
 
@@ -291,6 +395,8 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
 
     wallUniforms.uScrollPhase.value = springPosRef.current;
     wallUniforms.uBayArc.value = wallBayArc;
+    floorUniforms.uScrollPhase.value = springPosRef.current;
+    floorUniforms.uBayArc.value = wallBayArc;
 
     const dip = doorwayLightDipRef?.current ?? 0;
     wallUniforms.uDoorwayShade.value = 1 - Math.min(0.14, Math.max(0, dip));
@@ -307,7 +413,7 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
 
   return (
     <group position={[0, 1.5, wallRadius]}>
-      {/* Main Warm Sandstone-Taupe Plaster Wall (mid-tones from image_e1bb26.jpg) */}
+      {/* 1. Warm Mineral Greige-Taupe Venetian Plaster Wall */}
       <mesh geometry={cylinderGeo}>
         <shaderMaterial
           uniforms={wallUniforms}
@@ -318,27 +424,54 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
         />
       </mesh>
 
-      {/* Subtle Sandstone Crown Cornice, Warm Gilt Astragal & Dado Chair Rail */}
-      <mesh geometry={crownCorniceGeo}>
-        <meshBasicMaterial color="#C7B59A" toneMapped={false} />
-      </mesh>
-      <mesh geometry={giltAstragalGeo}>
-        <meshBasicMaterial color="#B89B66" toneMapped={false} />
-      </mesh>
-      <mesh geometry={chairRailGeo}>
-        <meshBasicMaterial color="#7E6B53" toneMapped={false} />
+      {/* Stepped Dark Walnut Baseboard (#241B14) */}
+      <mesh geometry={baseboardGeo}>
+        <meshStandardMaterial color="#241B14" roughness={0.44} metalness={0.05} />
       </mesh>
 
-      {/* Subtle Quiet Warm-Brown Ceiling Trim (minimal top footprint) */}
-      <mesh position={[0, halfH + 0.005, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <primitive object={ceilingBandGeo} attach="geometry" />
-        <meshBasicMaterial color="#5A4937" side={THREE.DoubleSide} toneMapped={false} />
+      {/* Recessed Cove Reveal Lip */}
+      <mesh geometry={coveLipGeo}>
+        <meshStandardMaterial color="#171513" roughness={0.92} metalness={0.02} />
       </mesh>
 
-      {/* Subtle Warm Oak-Brown Floor Trim (minimal bottom footprint) */}
-      <mesh position={[0, -halfH - 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <primitive object={floorBandGeo} attach="geometry" />
-        <meshBasicMaterial color="#6B543D" side={THREE.DoubleSide} toneMapped={false} />
+      {/* 2. Dark Matte Charcoal Ceiling + Warm Walnut Coffered Slats (Ref 1 & 2) */}
+      <group position={[0, halfH + 0.08, 0]}>
+        {/* Upper matte charcoal deck */}
+        <mesh geometry={ceilingDeckGeo} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
+          <meshStandardMaterial color="#171513" roughness={0.92} metalness={0.02} />
+        </mesh>
+
+        {/* Perimeter dropped charcoal soffit */}
+        <mesh geometry={ceilingSoffitGeo} rotation={[Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
+          <meshStandardMaterial
+            color="#1C1917"
+            roughness={0.9}
+            metalness={0.02}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+
+        {/* Warm walnut coffer beams spanning overhead */}
+        {cofferSlats.map((slat, idx) => (
+          <mesh key={`slat-${idx}`} position={[slat.x, 0.01, slat.z]}>
+            <boxGeometry args={[slat.width, 0.11, 0.13]} />
+            <meshStandardMaterial color="#4B3625" roughness={0.62} metalness={0.04} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* 3. Full Honed Warm Limestone Floor */}
+      <mesh
+        geometry={floorDiscGeo}
+        position={[0, -halfH - 0.002, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
+        <shaderMaterial
+          uniforms={floorUniforms}
+          vertexShader={FLOOR_VERT}
+          fragmentShader={FLOOR_FRAG}
+          toneMapped={false}
+        />
       </mesh>
     </group>
   );
