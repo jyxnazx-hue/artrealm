@@ -101,6 +101,36 @@ export const Scene: React.FC = () => {
     }
   );
 
+  const inspectedAngleRef = useRef<number | null>(null);
+const hoverIntentTimerRef = useRef<number | null>(null);
+
+useEffect(() => {
+  if (!inspectedWork) {
+    inspectedAngleRef.current = null;
+  }
+}, [inspectedWork]);
+
+const handleArtworkHoverIntent = useCallback(
+  (work: ArtworkItem) => {
+    if (hoverIntentTimerRef.current !== null) {
+      window.clearTimeout(hoverIntentTimerRef.current);
+    }
+    hoverIntentTimerRef.current = window.setTimeout(() => {
+      setHoveredWork(work);
+      hoverIntentTimerRef.current = null;
+    }, 120); // 120ms hover intent
+  },
+  [setHoveredWork]
+);
+
+const handleArtworkHoverEnd = useCallback(() => {
+  if (hoverIntentTimerRef.current !== null) {
+    window.clearTimeout(hoverIntentTimerRef.current);
+    hoverIntentTimerRef.current = null;
+  }
+  setHoveredWork(null);
+}, [setHoveredWork]);
+
   const motionRef = useRef(createInitialMotionController(0));
   const springWallRef = useRef(0);
   const hoveredAngleRef = useRef<number | null>(null);
@@ -235,22 +265,6 @@ export const Scene: React.FC = () => {
       m.tweenDuration = dist > 1.4 ? 1.15 : 0.76;
     },
     [reducedMotion, triggerReducedSnap]
-  );
-
-  const handleArtworkClick = useCallback(
-    (work: ArtworkItem) => {
-      if (inspectedWork?.id === work.id) {
-        setInspectedWork(null);
-        return;
-      }
-      if (Math.abs(work.globalWall - activeGlobalWall) > 0.2) {
-        setInspectedWork(null);
-        requestGoToWall(work.globalWall);
-      } else {
-        setInspectedWork(work);
-      }
-    },
-    [activeGlobalWall, inspectedWork, requestGoToWall, setInspectedWork]
   );
 
   const schedulePostGlideSettle = useCallback(() => {
@@ -511,14 +525,14 @@ export const Scene: React.FC = () => {
       {/* cursor: none applied ONLY over the WebGL canvas */}
       <Canvas
         dpr={[0.85, 1.25]}
-        camera={{ position: [0, 1.5, 6.35], fov: 41, near: 0.1, far: 60 }}
+        camera={{ position: [0, 1.5, 6.25], fov: 38, near: 0.1, far: 60 }}
         onPointerMissed={() => {
-          if (inspectedWork) setInspectedWork(null);
-        }}
-      >
-        <color attach="background" args={['#2E2118']} />
-        <hemisphereLight args={['#FFF4E0', '#3A2A1E', 0.95]} />
-        <directionalLight position={[-3.4, 5.2, 4.4]} intensity={0.45} color="#FFE6BF" />
+        if (inspectedWork) setInspectedWork(null);
+  }}
+>
+  <color attach="background" args={['#3B2716']} />
+  <hemisphereLight args={['#FFE2A8', '#5C3A24', 1.15]} />
+  <directionalLight position={[-2.4, 4.8, 4.5]} intensity={1.05} color="#FFE2A8" />
 
         <RoomPrewarmer roomIndex={roomIndex} />
 
@@ -532,15 +546,16 @@ export const Scene: React.FC = () => {
           maxWallsPerSec={maxWallsPerSec}
         />
 
-        <CurvedWall
-          wallRadius={wallRadius}
-          wallBayArc={wallBayArc}
-          roomIndex={roomIndex}
-          springPosRef={springWallRef}
-          hoveredAngleRef={hoveredAngleRef}
-          doorwayLightDipRef={doorwayLightDipRef}
-          doorwayGlobalWalls={visibleDoorways.map((d) => d.doorwayGlobalWall)}
-        />
+      <CurvedWall
+  wallRadius={wallRadius}
+  wallBayArc={wallBayArc}
+  roomIndex={roomIndex}
+  springPosRef={springWallRef}
+  hoveredAngleRef={hoveredAngleRef}
+  inspectedAngleRef={inspectedAngleRef}
+  doorwayLightDipRef={doorwayLightDipRef}
+  doorwayGlobalWalls={visibleDoorways.map((d) => d.doorwayGlobalWall)}
+/>
 
         {visiblePillars.map((edge) => (
           <Pillar
@@ -555,20 +570,29 @@ export const Scene: React.FC = () => {
 
         {windowedWorks.map((work) => (
           <Artwork
-            key={work.id}
-            work={work}
-            springWallRef={springWallRef}
-            hoveredAngleRef={hoveredAngleRef}
-            wallRadius={wallRadius}
-            wallBayArc={wallBayArc}
-            isWallActive={work.globalWall === activeGlobalWall && !isMoving}
-            isHovered={hoveredWork?.id === work.id && !isMoving}
-            isInspected={inspectedWork?.id === work.id}
-            hasFocusedWork={Boolean(inspectedWork || hoveredWork)}
-            labelsVisible={labelsVisible}
-            onHover={(h) => setHoveredWork(h ? work : null)}
-            onClickArtwork={() => handleArtworkClick(work)}
-          />
+  key={work.id}
+  work={work}
+  springWallRef={springWallRef}
+  hoveredAngleRef={hoveredAngleRef}
+  inspectedAngleRef={inspectedAngleRef}
+  wallRadius={wallRadius}
+  wallBayArc={wallBayArc}
+  isWallActive={work.globalWall === activeGlobalWall && !isMoving}
+  isHovered={hoveredWork?.id === work.id && !isMoving && !inspectedWork}
+  isInspected={inspectedWork?.id === work.id}
+  hasFocusedWork={Boolean(hoveredWork || inspectedWork)}
+  hasInspectedWork={Boolean(inspectedWork)}
+  labelsVisible={labelsVisible}
+  onHoverIntentStart={() => handleArtworkHoverIntent(work)}
+  onHoverEnd={handleArtworkHoverEnd}
+  onClickArtwork={() => {
+    if (work.globalWall !== activeGlobalWall) {
+      requestGoToWall(work.globalWall);
+    } else {
+      setInspectedWork(inspectedWork?.id === work.id ? null : work);
+    }
+  }}
+/>
         ))}
 
         {visibleDoorways.map(({ doorwayGlobalWall, nextRoomIndex }) => (
