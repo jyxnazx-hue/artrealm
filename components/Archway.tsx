@@ -1,11 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
-import {
-  createPillarStoneMaps,
-  createWallPlasterMaps,
-} from './classicalMaterials';
 
 interface ArchwayProps {
   doorwayGlobalWall: number;
@@ -35,18 +31,8 @@ export const Archway: React.FC<ArchwayProps> = ({
   const portalGlowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const [hovered, setHovered] = useState(false);
 
-  const stoneMaps = useMemo(() => createPillarStoneMaps(), []);
-  const plasterMaps = useMemo(() => createWallPlasterMaps(), []);
-
-  useEffect(() => {
-    return () => {
-      stoneMaps.dispose();
-      plasterMaps.dispose();
-    };
-  }, [stoneMaps, plasterMaps]);
-
   const revealDepth = 0.65;
-  const wallHeight = 3.84;
+  const wallHeight = 3.92;
 
   const {
     bayLayout,
@@ -55,7 +41,7 @@ export const Archway: React.FC<ArchwayProps> = ({
     barrelSoffitGeo,
     vestibuleGeo,
   } = useMemo(() => {
-    const r = wallRadius - 0.05;
+    const r = wallRadius - 0.045;
     const halfArc = wallBayArc * 0.5;
     const edgeX = Math.sin(halfArc) * r;
     const edgeZ = r - Math.cos(halfArc) * r;
@@ -71,7 +57,7 @@ export const Archway: React.FC<ArchwayProps> = ({
 
     const innerR = 0.78;
     const outerArchR = 0.94;
-    const spandrelTop = 1.14;
+    const spandrelTop = 1.16;
 
     const spandrelShape = new THREE.Shape();
     spandrelShape.moveTo(-pierOuterX, 0);
@@ -115,10 +101,10 @@ export const Archway: React.FC<ArchwayProps> = ({
     barrel.rotateY(Math.PI * 0.5);
 
     const vestShape = new THREE.Shape();
-    vestShape.moveTo(-innerR - 0.01, -2.72);
+    vestShape.moveTo(-innerR - 0.01, -2.74);
     vestShape.lineTo(-innerR - 0.01, 0);
     vestShape.absarc(0, 0, innerR + 0.01, Math.PI, 0, true);
-    vestShape.lineTo(innerR + 0.01, -2.72);
+    vestShape.lineTo(innerR + 0.01, -2.74);
     vestShape.closePath();
 
     const vestibule = new THREE.ShapeGeometry(vestShape, 64);
@@ -151,14 +137,14 @@ export const Archway: React.FC<ArchwayProps> = ({
     group.visible = Math.abs(wallOffset) <= 2.1;
     if (!group.visible) return;
 
-    const r = wallRadius - 0.05;
+    const r = wallRadius - 0.045;
     group.position.x = Math.sin(theta) * r;
     group.position.z = wallRadius - Math.cos(theta) * r;
-    group.position.y = 1.56;
+    group.position.y = 1.48;
     group.rotation.y = -theta;
 
     if (portalGlowMatRef.current) {
-      const targetOp = hovered ? 1.0 : 0.96;
+      const targetOp = hovered ? 1.0 : 0.94;
       portalGlowMatRef.current.opacity +=
         (targetOp - portalGlowMatRef.current.opacity) * (1 - Math.exp(-dt * 10));
     }
@@ -168,8 +154,8 @@ export const Archway: React.FC<ArchwayProps> = ({
     ? nextRoomTitle.split('·').map((s) => s.trim())
     : ['Next Gallery', nextRoomTitle];
 
-  const plaqueWidth = Math.min(Math.max(bayLayout.returnLen - 0.64, 0.92), 1.36);
-  const plaqueHeight = 0.64;
+  const plaqueWidth = Math.min(Math.max(bayLayout.returnLen - 0.56, 0.88), 1.32);
+  const plaqueHeight = 0.62;
 
   return (
     <group
@@ -189,202 +175,112 @@ export const Archway: React.FC<ArchwayProps> = ({
         onEnter();
       }}
     >
-      {/* Symmetric Slim Boundary Pillars matching Pillar.tsx (#9E7F5E / #B8A07F) */}
+      {/* Boundary Pillars matching Pillar.tsx */}
       {([-1, 1] as const).map((side) => (
         <group
           key={`edge-pilaster-${side}`}
           position={[side * bayLayout.edgeX, 0, bayLayout.edgeZ]}
           rotation={[0, -side * bayLayout.halfArc, 0]}
         >
-          <mesh position={[0, 0, 0.045]}>
-            <boxGeometry args={[0.20, 3.36, 0.09]} />
-            <meshBasicMaterial map={stoneMaps.albedoMap} color="#FFFFFF" toneMapped={false} />
+          <mesh position={[0, 0.07, 0.045]}>
+            <boxGeometry args={[0.20, 3.34, 0.09]} />
+            <meshBasicMaterial color="#725F48" toneMapped={false} />
           </mesh>
-          <mesh position={[0, 1.74, 0.055]}>
-            <boxGeometry args={[0.26, 0.09, 0.12]} />
-            <meshBasicMaterial color="#B8A07F" toneMapped={false} />
+          <mesh position={[0, 1.750, 0.052]}>
+            <boxGeometry args={[0.23, 0.022, 0.11]} />
+            <meshBasicMaterial color="#927A5C" toneMapped={false} />
           </mesh>
-          <mesh position={[0, -1.74, 0.055]}>
-            <boxGeometry args={[0.26, 0.10, 0.12]} />
-            <meshBasicMaterial color="#7C5F43" toneMapped={false} />
+          <mesh position={[0, 1.792, 0.056]}>
+            <boxGeometry args={[0.25, 0.060, 0.12]} />
+            <meshBasicMaterial color="#806B51" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, 1.8975, 0.062]}>
+            <boxGeometry args={[0.29, 0.125, 0.14]} />
+            <meshBasicMaterial color="#63523E" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, -1.615, 0.054]}>
+            <boxGeometry args={[0.24, 0.044, 0.115]} />
+            <meshBasicMaterial color="#806B51" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, -1.743, 0.056]}>
+            <boxGeometry args={[0.26, 0.214, 0.12]} />
+            <meshBasicMaterial color="#4C3E2D" toneMapped={false} />
+          </mesh>
+          <mesh position={[0, -1.905, 0.062]}>
+            <boxGeometry args={[0.30, 0.110, 0.14]} />
+            <meshBasicMaterial color="#3D3224" toneMapped={false} />
           </mesh>
         </group>
       ))}
 
-      {/* Flanking Wall Returns (#B09070), Dado (#8A6A4C), Skirting (#5C3A24) & Plaque (#EFE3CC) */}
+      {/* Flanking Wall Returns (#5A4B38 / #725F48 monotone family) */}
       {([-1, 1] as const).map((side) => (
         <group
-          key={`wall-return-${side}`}
-          position={[side * bayLayout.returnMidX, 0, bayLayout.returnMidZ]}
-          rotation={[0, side * bayLayout.returnYaw, 0]}
-        >
-          <mesh position={[0, 0, -0.04]}>
-            <boxGeometry args={[bayLayout.returnLen + 0.12, wallHeight, 0.16]} />
-            <meshBasicMaterial color="#B09070" toneMapped={false} />
+          key={`wall-return-${side}`} position={[side * bayLayout.returnMidX, 0, bayLayout.returnMidZ]} rotation={[0, side * bayLayout.returnYaw, 0]} > <mesh position={[0, 0, -0.04]}> <boxGeometry args={[bayLayout.returnLen + 0.12, wallHeight, 0.16]} /> <meshBasicMaterial color="#5A4B38" toneMapped={false} /> </mesh> <mesh position={[0, 1.8975, 0.048]}> <boxGeometry args={[bayLayout.returnLen + 0.12, 0.125, 0.05]} /> <meshBasicMaterial color="#806B51" toneMapped={false} /> </mesh> <mesh position={[0, 1.821, 0.050]}> <boxGeometry args={[bayLayout.returnLen + 0.12, 0.014, 0.03]} /> <meshBasicMaterial color="#C6AC89" toneMapped={false} /> </mesh>  <mesh position={[0, -1.7875, 0.042]}> <planeGeometry args={[bayLayout.returnLen + 0.08, 0.345]} /> <meshBasicMaterial color="#5A4B38" toneMapped={false} /> </mesh> <mesh position={[0, -1.615, 0.046]}> <boxGeometry args={[bayLayout.returnLen + 0.08, 0.044, 0.03]} /> <meshBasicMaterial color="#725F48" toneMapped={false} /> </mesh> <mesh position={[0, -1.905, 0.044]}> <planeGeometry args={[bayLayout.returnLen + 0.08, 0.110]} /> <meshBasicMaterial color="#3D3224" toneMapped={false} /> </mesh>  {side === 1 && ( <group position={[0, 0.2, 0.056]}> <mesh position={[0.01, -0.012, -0.002]}> <planeGeometry args={[plaqueWidth + 0.04, plaqueHeight + 0.04]} /> <meshBasicMaterial color="#3D3224" transparent opacity={0.28} depthWrite={false} /> </mesh> <mesh position={[0, 0, 0]}> <boxGeometry args={[plaqueWidth + 0.032, plaqueHeight + 0.032, 0.016]} /> <meshBasicMaterial color="#4C3E2D" toneMapped={false} /> </mesh> <mesh position={[0, 0, 0.009]}> <planeGeometry args={[plaqueWidth + 0.01, plaqueHeight + 0.01]} /> <meshBasicMaterial color="#927A5C" toneMapped={false} /> </mesh> <mesh position={[0, 0, 0.011]}> <planeGeometry args={[plaqueWidth, plaqueHeight]} /> <meshBasicMaterial color="#EFE3CC" toneMapped={false} /> </mesh>  <Text font={SERIF_FONT_URL} position={[0, 0.155, 0.015]} fontSize={0.034} letterSpacing={0.14} color="#725F48" anchorX="center" anchorY="middle" > {galleryCode.toUpperCase()} </Text> <Text font={SERIF_FONT_URL} position={[0, 0.0, 0.015]} fontSize={0.05} color="#3D3224" anchorX="center" anchorY="middle" maxWidth={plaqueWidth - 0.12} textAlign="center" > {gallerySubtitle} </Text> <Text font={SERIF_FONT_URL} position={[0, -0.155, 0.015]} fontSize={0.036} color="#5A4B38" anchorX="center" anchorY="middle" > {nextRoomEra} </Text> </group> )} </group> ))}  {/* Archway Piers */} {([-1, 1] as const).map((side) => ( <group key={`arch-pier-${side}`} position={[side * 0.98, 0, -0.14]}>
+          <mesh position={[0, -0.60, 0]}>
+            <boxGeometry args={[0.38, 2.72, revealDepth]} />
+            <meshBasicMaterial color="#725F48" toneMapped={false} />
           </mesh>
-
-          <mesh position={[0, 1.86, 0.048]}>
-            <boxGeometry args={[bayLayout.returnLen + 0.12, 0.11, 0.05]} />
-            <meshBasicMaterial color="#6B4C35" toneMapped={false} />
-          </mesh>
-          <mesh position={[0, 1.79, 0.050]}>
-            <boxGeometry args={[bayLayout.returnLen + 0.12, 0.016, 0.03]} />
-            <meshBasicMaterial color="#FFE2A8" toneMapped={false} />
-          </mesh>
-
-          <mesh position={[0, -1.53, 0.042]}>
-            <planeGeometry args={[bayLayout.returnLen + 0.08, 0.78]} />
-            <meshBasicMaterial color="#8A6A4C" toneMapped={false} />
-          </mesh>
-          <mesh position={[0, -1.13, 0.046]}>
-            <boxGeometry args={[bayLayout.returnLen + 0.08, 0.038, 0.03]} />
-            <meshBasicMaterial color="#6B4C35" toneMapped={false} />
-          </mesh>
-          <mesh position={[0, -1.84, 0.044]}>
-            <planeGeometry args={[bayLayout.returnLen + 0.08, 0.16]} />
-            <meshBasicMaterial color="#5C3A24" toneMapped={false} />
-          </mesh>
-
-          {side === 1 && (
-            <group position={[0, 0.18, 0.056]}>
-              <mesh position={[0.01, -0.012, -0.002]}>
-                <planeGeometry args={[plaqueWidth + 0.04, plaqueHeight + 0.04]} />
-                <meshBasicMaterial
-                  color="#3B2716"
-                  transparent
-                  opacity={0.25}
-                  depthWrite={false}
-                />
-              </mesh>
-
-              <mesh position={[0, 0, 0]}>
-                <boxGeometry args={[plaqueWidth + 0.032, plaqueHeight + 0.032, 0.016]} />
-                <meshBasicMaterial color="#5A361B" toneMapped={false} />
-              </mesh>
-
-              <mesh position={[0, 0, 0.009]}>
-                <planeGeometry args={[plaqueWidth + 0.010, plaqueHeight + 0.010]} />
-                <meshBasicMaterial color="#C49C72" toneMapped={false} />
-              </mesh>
-
-              <mesh position={[0, 0, 0.011]}>
-                <planeGeometry args={[plaqueWidth, plaqueHeight]} />
-                <meshBasicMaterial color="#EFE3CC" toneMapped={false} />
-              </mesh>
-
-              <Text
-                font={SERIF_FONT_URL}
-                position={[0, 0.16, 0.015]}
-                fontSize={0.034}
-                letterSpacing={0.14}
-                color="#6B4C35"
-                anchorX="center"
-                anchorY="middle"
-              >
-                {galleryCode.toUpperCase()}
-              </Text>
-
-              <Text
-                font={SERIF_FONT_URL}
-                position={[0, 0.0, 0.015]}
-                fontSize={0.052}
-                color="#3A2A1E"
-                anchorX="center"
-                anchorY="middle"
-                maxWidth={plaqueWidth - 0.12}
-                textAlign="center"
-              >
-                {gallerySubtitle}
-              </Text>
-
-              <Text
-                font={SERIF_FONT_URL}
-                position={[0, -0.16, 0.015]}
-                fontSize={0.038}
-                color="#5C3A24"
-                anchorX="center"
-                anchorY="middle"
-              >
-                {nextRoomEra}
-              </Text>
-            </group>
-          )}
-        </group>
-      ))}
-
-      {/* Archway Piers (#9E7F5E / #B8A07F / #5C3A24) */}
-      {([-1, 1] as const).map((side) => (
-        <group key={`arch-pier-${side}`} position={[side * 0.98, 0, -0.14]}>
-          <mesh position={[0, -0.58, 0]}>
-            <boxGeometry args={[0.38, 2.68, revealDepth]} />
-            <meshBasicMaterial map={stoneMaps.albedoMap} color="#FFFFFF" toneMapped={false} />
-          </mesh>
-          <mesh position={[0, 0.76, 0]}>
+          <mesh position={[0, 0.78, 0]}>
             <boxGeometry args={[0.44, 0.09, revealDepth + 0.05]} />
-            <meshBasicMaterial color="#B8A07F" toneMapped={false} />
+            <meshBasicMaterial color="#806B51" toneMapped={false} />
           </mesh>
-          <mesh position={[0, -1.84, 0]}>
-            <boxGeometry args={[0.44, 0.16, revealDepth + 0.05]} />
-            <meshBasicMaterial color="#5C3A24" toneMapped={false} />
+          <mesh position={[0, -1.89, 0]}>
+            <boxGeometry args={[0.44, 0.14, revealDepth + 0.05]} />
+            <meshBasicMaterial color="#3D3224" toneMapped={false} />
           </mesh>
         </group>
       ))}
 
-      {/* Semicircular Arch Surround + Sunlit Next Gallery Beyond (#FFE2A8 / #EFE3CC) */}
-      <group position={[0, 0.76, 0.02]}>
+      {/* Arch Surround & Warm Sunlit Next Room */}
+      <group position={[0, 0.78, 0.02]}>
         <mesh geometry={spandrelGeo}>
-          <meshBasicMaterial color="#9E7F5E" toneMapped={false} />
+          <meshBasicMaterial color="#725F48" toneMapped={false} />
         </mesh>
-
         <mesh geometry={archivoltGeo} position={[0, 0, -0.02]}>
-          <meshBasicMaterial color="#B8A07F" toneMapped={false} />
+          <meshBasicMaterial color="#806B51" toneMapped={false} />
         </mesh>
-
         <mesh position={[0, 0.86, 0.10]}>
           <boxGeometry args={[0.16, 0.20, 0.24]} />
-          <meshBasicMaterial color="#C49C72" toneMapped={false} />
+          <meshBasicMaterial color="#927A5C" toneMapped={false} />
         </mesh>
-
-        <mesh position={[0, 1.12, 0.04]}>
+        <mesh position={[0, 1.14, 0.04]}>
           <boxGeometry args={[2.44, 0.12, 0.30]} />
-          <meshBasicMaterial color="#B8A07F" toneMapped={false} />
+          <meshBasicMaterial color="#806B51" toneMapped={false} />
         </mesh>
-
         <mesh geometry={barrelSoffitGeo} position={[0, 0, -revealDepth * 0.5 + 0.14]}>
-          <meshBasicMaterial color="#7C5F43" side={THREE.BackSide} toneMapped={false} />
+          <meshBasicMaterial color="#5A4B38" side={THREE.BackSide} toneMapped={false} />
         </mesh>
-
         <mesh geometry={vestibuleGeo} position={[0, 0, -revealDepth + 0.14]}>
           <meshBasicMaterial
             ref={portalGlowMatRef}
-            color="#EFE3CC"
+            color="#C6AC89"
             transparent
-            opacity={0.96}
+            opacity={0.94}
             toneMapped={false}
           />
         </mesh>
-
-        <mesh position={[0, -2.66, -revealDepth * 0.5 + 0.14]}>
+        <mesh position={[0, -2.72, -revealDepth * 0.5 + 0.14]}>
           <boxGeometry args={[1.56, 0.04, revealDepth]} />
-          <meshBasicMaterial color="#C8A980" toneMapped={false} />
+          <meshBasicMaterial color="#927A5C" toneMapped={false} />
         </mesh>
 
         <Text
           font={SERIF_FONT_URL}
-          position={[0, 1.12, 0.20]}
-          fontSize={0.044}
-          color="#3A2A1E"
+          position={[0, 1.14, 0.20]}
+          fontSize={0.042}
+          color="#EFE3CC"
           anchorX="center"
           anchorY="middle"
         >
-          {`${nextRoomTitle} · ${nextRoomEra}`}
+          {`${nextRoomTitle} ·${nextRoomEra}`}
         </Text>
       </group>
 
-      {/* Threshold Step (#6B4C35) */}
-      <mesh position={[0, -1.89, -0.08]}>
+      {/* Threshold Step */}
+      <mesh position={[0, -1.94, -0.08]}>
         <boxGeometry args={[1.60, 0.05, revealDepth + 0.05]} />
-        <meshBasicMaterial color="#6B4C35" toneMapped={false} />
+        <meshBasicMaterial color="#63523E" toneMapped={false} />
       </mesh>
     </group>
   );

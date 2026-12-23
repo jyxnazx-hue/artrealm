@@ -3,7 +3,6 @@ import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { type ArtworkItem } from '../store/useMuseumStore';
-import { createRichGoldFrameMaps } from './classicalMaterials';
 
 interface ArtworkProps {
   work: ArtworkItem;
@@ -24,15 +23,15 @@ interface ArtworkProps {
 }
 
 const SLOT_OFFSETS: Record<0 | 1 | 2, number> = {
-  0: -0.160,
+  0: -0.142,
   1: 0,
-  2: 0.160,
+  2: 0.142,
 };
 
 const SERIF_FONT_URL =
   'https://cdn.jsdelivr.net/fontsource/fonts/eb-garamond@latest/latin-500-normal.woff';
 
-// Wall drop shadow: rgba(40, 26, 14, 0.35), offset 0.04 m, blur 0.05 m
+// Soft downward-weighted warm drop shadow matching overhead gallery lighting
 const SHADOW_VERT = `
   varying vec2 vUv;
   void main() {
@@ -52,8 +51,104 @@ const SHADOW_FRAG = `
     vec2 p = abs((vUv - 0.5) * (uHalfSize * 2.0 + uBlur * 4.0));
     vec2 q = max(p - uHalfSize, 0.0);
     float dist = length(q) / max(0.005, uBlur);
-    float alpha = exp(-dist * dist * 2.2) * uShadowOpacity;
-    gl_FragColor = vec4(40.0 / 255.0, 26.0 / 255.0, 14.0 / 255.0, alpha);
+    // Stronger cast directly beneath the frame than above
+    float downwardWeight = mix(0.42, 1.0, smoothstep(0.92, 0.12, vUv.y));
+    float alpha = exp(-dist * dist * 2.1) * uShadowOpacity * downwardWeight;
+    gl_FragColor = vec4(56.0 / 255.0, 42.0 / 255.0, 26.0 / 255.0, alpha);
+  }
+`;
+
+// Antique bronze-walnut stepped European museum frame shader modeled directly on image_ec6a71.png
+const FRAME_VERT = `
+  varying vec2 vUv;
+  varying vec3 vObjNormal;
+  varying vec3 vLocalPos;
+  varying vec3 vWorldPos;
+  void main() {
+    vUv = uv;
+    vObjNormal = normalize(normal);
+    vLocalPos = position;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const FRAME_FRAG = `
+  precision highp float;
+  varying vec2 vUv;
+  varying vec3 vObjNormal;
+  varying vec3 vLocalPos;
+  varying vec3 vWorldPos;
+
+  uniform vec2 uInnerHalf;
+  uniform float uDim;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  void main() {
+    // vUv.x = distance along rail (meters); vUv.y = 0 (inner rabbet) -> 1 (outer wall return)
+    float t = vUv.y;
+
+    // Cross-section bronze & walnut patina stops matching image_ec6a71.png
+    vec3 deepUmber   = vec3(0.24, 0.17, 0.10); // #3D2B1A recessed groove / dark underside
+    vec3 warmWalnut  = vec3(0.45, 0.34, 0.21); // #735736 main antique wood-bronze body
+    vec3 honeyBronze = vec3(0.67, 0.54, 0.37); // #AB8A5E satin lit crest & inner shelf
+    vec3 giltAccent  = vec3(0.75, 0.62, 0.43); // #BF9E6E thin inner fillet & outer catchlight
+
+    // Profile banding from inner canvas edge (t = 0) to outer wall return (t = 1)
+    vec3 baseCol = warmWalnut;
+    // Inner setback lip & gilt fillet
+    float giltBand = smoothstep(0.06, 0.12, t) * (1.0 - smoothstep(0.15, 0.22, t));
+    // Micro shadow groove separating slip from cove
+    float groove1 = smoothstep(0.18, 0.23, t) * (1.0 - smoothstep(0.27, 0.33, t));
+    // Raised inner astragal bead
+    float bead = smoothstep(0.30, 0.36, t) * (1.0 - smoothstep(0.40, 0.45, t));
+    // Scooped concave cove leading to broad outer crest
+    float crest = smoothstep(0.55, 0.68, t) * (1.0 - smoothstep(0.84, 0.92, t));
+    // Wall return shadow
+    float outerReturn = smoothstep(0.86, 0.98, t);
+
+    baseCol = mix(baseCol, giltAccent, giltBand * 0.72 + bead * 0.45);
+    baseCol = mix(baseCol, deepUmber, groove1 * 0.68 + outerReturn * 0.52);
+    baseCol = mix(baseCol, honeyBronze, crest * 0.78);
+
+    // Fine brushed wood & antique bronze leaf grain running parallel to each rail
+    float grain1 = sin(t * 78.0 + sin(vUv.x * 4.5) * 0.65) * 0.5 + 0.5;
+    float grain2 = hash12(vec2(floor(vUv.x * 65.0), floor(t * 95.0)));
+    float patina = 0.93 + grain1 * 0.08 + (grain2 - 0.5) * 0.06;
+    baseCol *= patina;
+
+    // Top-down directional museum light (overhead picture light + soft upper-left clerestory)
+    vec3 L = normalize(vec3(-0.18, 0.88, 0.62));
+    vec3 N = normalize(vObjNormal);
+    float ndl = dot(N, L);
+
+    // Crucially lights the upward-facing bottom inner shelf & top crest, softly shades downward faces
+    float lightFactor = 0.58 + 0.56 * smoothstep(-0.65, 0.92, ndl);
+
+    // Subtle satin bronze view-dependent sheen
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    vec3 H = normalize(L + V);
+    float spec = pow(max(dot(N, H), 0.0), 22.0) * (0.14 + 0.16 * crest + 0.12 * giltBand);
+
+    vec3 col = baseCol * lightFactor + vec3(0.95, 0.84, 0.65) * spec;
+
+    // Crisp whisper-thin 45-degree corner miter join line at all 4 corners
+    vec2 beyond = max(abs(vLocalPos.xy) - uInnerHalf, vec2(0.0));
+    float miterDist = abs(beyond.x - beyond.y) * 0.7071;
+    float inCorner = step(0.002, beyond.x) * step(0.002, beyond.y);
+    float miterLine = (1.0 - smoothstep(0.0, 0.0032, miterDist)) * inCorner;
+    col *= (1.0 - miterLine * 0.24);
+
+    // Never crush to black
+    col = max(col * uDim, vec3(0.20, 0.14, 0.08) * max(0.35, uDim));
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
   }
 `;
 
@@ -188,10 +283,12 @@ export const Artwork: React.FC<ArtworkProps> = ({
   const groupRef = useRef<THREE.Group>(null);
   const canvasMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const shadowMatRef = useRef<THREE.ShaderMaterial>(null);
+  const glintMeshRef = useRef<THREE.Mesh>(null);
   const glintMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const cardGroupRef = useRef<THREE.Group>(null);
   const cardShadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const cardBgMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const cardBorderMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const titleTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
   const metaTextRef = useRef<THREE.Mesh & { fillOpacity?: number }>(null);
 
@@ -204,17 +301,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
   const hoverGlintElapsedRef = useRef<number | null>(null);
   const prevHoveredRef = useRef(false);
 
-  const goldMaps = useMemo(() => createRichGoldFrameMaps(), []);
-  useEffect(() => {
-    return () => goldMaps.dispose();
-  }, [goldMaps]);
-
   const liftRef = useRef(0);
   const labelLiftRef = useRef(0);
   const brightnessRef = useRef(1);
   const labelOpacityRef = useRef(labelsVisible ? 1 : 0);
 
-  // Load standard-res texture on mount
   useEffect(() => {
     let cancelled = false;
     let loadedTex: THREE.Texture | null = null;
@@ -289,7 +380,6 @@ export const Artwork: React.FC<ArtworkProps> = ({
     [hiResTex]
   );
 
-  // Preload hi-res after 250ms of sustained hover
   useEffect(() => {
     if (!isHovered) return;
     const timer = window.setTimeout(() => {
@@ -298,7 +388,6 @@ export const Artwork: React.FC<ArtworkProps> = ({
     return () => window.clearTimeout(timer);
   }, [isHovered, triggerHiResPreload]);
 
-  // On click (1000ms dolly), preload immediately and swap to hi-res at 40% (400ms) of the move
   useEffect(() => {
     if (!isInspected) {
       setUseHiRes(false);
@@ -319,7 +408,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
 
   const isCenterSlot = work.slotInWall === 1;
   const maxHeight = isCenterSlot ? 1.38 : 1.24;
-  const maxWidth = isCenterSlot ? 1.78 : 1.58;
+  const maxWidth = isCenterSlot ? 1.72 : 1.52;
 
   let artW = maxHeight * work.aspectRatio;
   let artH = maxHeight;
@@ -328,60 +417,56 @@ export const Artwork: React.FC<ArtworkProps> = ({
     artH = artW / work.aspectRatio;
   }
 
-  // No mat on oil paintings; works on paper get mat #EFE3C8
   const hasMat = isWorkOnPaper(work.medium);
   const matPad = hasMat ? 0.052 : 0.0;
   const innerOpeningW = artW + matPad * 2;
   const innerOpeningH = artH + matPad * 2;
 
-  // 3D stepped profile standing 0.06 m off the wall; canvas set back 0.02 m (at z = 0.04 m)
-  const railWidth = 0.082;
+  // Classic stepped scoop profile matching image_ec6a71.png (0.094m wide, 0.060m deep, canvas at 0.036m)
+  const railWidth = 0.094;
   const outerW = innerOpeningW + railWidth * 2;
   const outerH = innerOpeningH + railWidth * 2;
 
-  const { giltSlipGeo, darkCoveGeo, outerWalnutGeo } = useMemo(() => {
-    // 1. Gilt slip (#C49C72) hugging the recessed canvas opening
-    const giltGeo = createMiteredFrameGeometry(innerOpeningW, innerOpeningH, [
-      [0.0, 0.040],
-      [0.0, 0.048],
-      [0.016, 0.052],
+  const frameGeo = useMemo(() => {
+    return createMiteredFrameGeometry(innerOpeningW, innerOpeningH, [
+      [0.000, 0.034], // inner setback rabbet
+      [0.000, 0.044], // inner lip face (upward on bottom rail catches overhead light!)
+      [0.008, 0.044], // gilt inner slip
+      [0.014, 0.038], // dark micro-groove
+      [0.022, 0.048], // raised inner astragal bead
+      [0.028, 0.048],
+      [0.038, 0.040], // scooped concave hollow
+      [0.052, 0.044],
+      [0.068, 0.056], // broad rounded shoulder
+      [0.082, 0.060], // crest
+      [0.090, 0.056],
+      [0.094, 0.048], // outer chamfer
+      [0.094, 0.000], // solid wall return
     ]);
-
-    // 2. Dark stepped cove (#3B2716)
-    const coveGeo = createMiteredFrameGeometry(innerOpeningW, innerOpeningH, [
-      [0.016, 0.052],
-      [0.024, 0.044],
-      [0.042, 0.046],
-    ]);
-
-    // 3. Outer walnut rail (#5A361B) standing 0.06 m proud of wall
-    const outerGeo = createMiteredFrameGeometry(innerOpeningW, innerOpeningH, [
-      [0.042, 0.046],
-      [0.050, 0.060],
-      [0.082, 0.060],
-      [0.082, 0.0],
-    ]);
-
-    return { giltSlipGeo: giltGeo, darkCoveGeo: coveGeo, outerWalnutGeo: outerGeo };
   }, [innerOpeningW, innerOpeningH]);
 
   useEffect(() => {
-    return () => {
-      giltSlipGeo.dispose();
-      darkCoveGeo.dispose();
-      outerWalnutGeo.dispose();
-    };
-  }, [giltSlipGeo, darkCoveGeo, outerWalnutGeo]);
+    return () => frameGeo.dispose();
+  }, [frameGeo]);
 
-  const cardWidth = Math.min(Math.max(artW * 0.72, 0.88), 1.24);
-  const cardHeight = 0.168;
-  const baseCardY = -(outerH * 0.5 + 0.145);
+  const frameUniforms = useMemo(
+    () => ({
+      uInnerHalf: { value: new THREE.Vector2(innerOpeningW * 0.5, innerOpeningH * 0.5) },
+      uDim: { value: 1.0 },
+    }),
+    [innerOpeningW, innerOpeningH]
+  );
+
+  // Shared horizontal baseline across all 3 artworks in the bay (eliminates jagged staircase)
+  const cardWidth = Math.min(Math.max(artW * 0.70, 0.84), 1.18);
+  const cardHeight = 0.148;
+  const baseCardY = -0.94;
 
   const shadowUniforms = useMemo(
     () => ({
-      uShadowOpacity: { value: 0.35 },
+      uShadowOpacity: { value: 0.42 },
       uHalfSize: { value: new THREE.Vector2(outerW * 0.5, outerH * 0.5) },
-      uBlur: { value: 0.05 },
+      uBlur: { value: 0.062 },
     }),
     [outerW, outerH]
   );
@@ -401,13 +486,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
       inspectedAngleRef.current = theta;
     }
 
-    // Trigger 400ms top-edge gilt glint travel when hover starts
     if (isHovered && !prevHoveredRef.current) {
       hoverGlintElapsedRef.current = 0;
     }
     prevHoveredRef.current = isHovered;
 
-    // 180ms frame lift of 0.015 m on hover
     const targetLift = isHovered ? 0.015 : 0;
     const hoverAlpha = 1 - Math.exp(-dt * 18);
     liftRef.current += (targetLift - liftRef.current) * hoverAlpha;
@@ -418,35 +501,28 @@ export const Artwork: React.FC<ArtworkProps> = ({
     group.position.y = 1.56;
     group.rotation.y = -theta;
 
-    // 180ms label lift of 4 px (~0.012 m) on hover
     const targetLabelLift = isHovered ? 0.012 : 0;
     labelLiftRef.current += (targetLabelLift - labelLiftRef.current) * hoverAlpha;
     if (cardGroupRef.current) {
       cardGroupRef.current.position.y = baseCardY + labelLiftRef.current;
     }
 
-    // Faint gilt glint shifting with camera angle + traveling across top edge in 400ms on hover
-    if (glintMatRef.current) {
-      const halfSpan = innerOpeningW * 0.44;
+    // Subtle gilt glint along the top inner slip shifting with camera & sweeping in 400ms on hover
+    if (glintMatRef.current && glintMeshRef.current) {
+      const halfSpan = innerOpeningW * 0.42;
       if (hoverGlintElapsedRef.current !== null) {
         hoverGlintElapsedRef.current += dt;
-        const p = Math.min(1, hoverGlintElapsedRef.current / 0.4); // 400ms sweep
+        const p = Math.min(1, hoverGlintElapsedRef.current / 0.4);
         const ease = p * p * (3 - 2 * p);
-        glintMatRef.current.userData.x = -halfSpan + ease * (halfSpan * 2);
-        glintMatRef.current.opacity = Math.sin(p * Math.PI) * 0.65;
+        glintMeshRef.current.position.x = -halfSpan + ease * (halfSpan * 2);
+        glintMatRef.current.opacity = Math.sin(p * Math.PI) * 0.62;
         if (p >= 1) hoverGlintElapsedRef.current = null;
       } else {
-        // Faint camera-angle shift at rest
-        glintMatRef.current.userData.x = THREE.MathUtils.clamp(-theta * 1.4, -halfSpan, halfSpan);
-        glintMatRef.current.opacity = 0.24;
-      }
-      const mesh = glintMatRef.current.userData.mesh as THREE.Mesh | undefined;
-      if (mesh) {
-        mesh.position.x = glintMatRef.current.userData.x;
+        glintMeshRef.current.position.x = THREE.MathUtils.clamp(-theta * 1.4, -halfSpan, halfSpan);
+        glintMatRef.current.opacity = 0.22;
       }
     }
 
-    // Painting brightness: +4% only (1.04) on hover; neighbors fade to 35% on click
     const targetBrightness =
       hasInspectedWork && !isInspected ? 0.35 : isHovered ? 1.04 : 1.0;
     const brightRate = hasInspectedWork ? 7.5 : 18;
@@ -456,18 +532,19 @@ export const Artwork: React.FC<ArtworkProps> = ({
       const b = brightnessRef.current;
       canvasMatRef.current.color.setRGB(b, b, b);
     }
+    frameUniforms.uDim.value = hasInspectedWork && !isInspected ? 0.45 : 1.0;
 
-    // Labels fade out in 200ms on click or when moving
     const showLabel = labelsVisible && !hasInspectedWork;
     const targetLabelOp = showLabel ? 1 : 0;
     labelOpacityRef.current +=
       (targetLabelOp - labelOpacityRef.current) * (1 - Math.exp(-dt * 16));
 
     const op = labelOpacityRef.current;
-    if (cardShadowMatRef.current) cardShadowMatRef.current.opacity = op * 0.22;
+    if (cardShadowMatRef.current) cardShadowMatRef.current.opacity = op * 0.20;
     if (cardBgMatRef.current) cardBgMatRef.current.opacity = op * 0.96;
+    if (cardBorderMatRef.current) cardBorderMatRef.current.opacity = op * 0.55;
     if (titleTextRef.current) titleTextRef.current.fillOpacity = op;
-    if (metaTextRef.current) metaTextRef.current.fillOpacity = op * 0.9;
+    if (metaTextRef.current) metaTextRef.current.fillOpacity = op * 0.88;
   });
 
   const activeTex = useHiRes && hiResTex ? hiResTex : standardTex;
@@ -475,8 +552,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
     work.title.length > 36 ? `${work.title.slice(0, 34).trim()}…` : work.title;
   const fallbackOilHex = useMemo(() => getSafeOilToneHex(work), [work]);
 
-  // 6-10px inner rabbet shadow along top and left edges (#2B1A0D)
-  const innerShadowBand = 0.016;
+  const innerShadowBand = 0.014;
+  const lampBarW = Math.min(outerW * 0.46, 0.64);
+  const armOffsetX = lampBarW * 0.36;
 
   return (
     <group
@@ -495,9 +573,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
         onClickArtwork();
       }}
     >
-      {/* Wall drop-shadow: rgba(40, 26, 14, 0.35), offset 0.04 m, blur 0.05 m */}
-      <mesh position={[0.04, -0.04, 0.002]}>
-        <planeGeometry args={[outerW + 0.2, outerH + 0.2]} />
+      {/* Downward-weighted soft wall drop shadow */}
+      <mesh position={[0.018, -0.055, 0.002]}>
+        <planeGeometry args={[outerW + 0.25, outerH + 0.25]} />
         <shaderMaterial
           ref={shadowMatRef}
           uniforms={shadowUniforms}
@@ -508,84 +586,66 @@ export const Artwork: React.FC<ArtworkProps> = ({
         />
       </mesh>
 
-      {/* One slim picture light per work (#B8935A slender brass tube, no boxy fixtures) */}
-      <group position={[0, outerH * 0.5 + 0.052, 0.048]}>
+      {/* Brushed-Bronze Picture Light with wall-mounted backplates & glowing underside diffuser */}
+      <group position={[0, outerH * 0.5 + 0.052, 0.056]}>
+        {/* Lamp shade bar */}
         <mesh rotation={[0, 0, Math.PI * 0.5]}>
-          <cylinderGeometry args={[0.008, 0.008, Math.min(outerW * 0.44, 0.62), 14]} />
-          <meshStandardMaterial color="#B8935A" roughness={0.34} metalness={0.78} />
+          <cylinderGeometry args={[0.009, 0.009, lampBarW, 14]} />
+          <meshBasicMaterial color="#9A7E56" toneMapped={false} />
         </mesh>
+        {/* Warm lit underside diffuser facing down onto painting */}
+        <mesh position={[0, -0.0085, 0.001]} rotation={[Math.PI * 0.5, 0, 0]}>
+          <planeGeometry args={[lampBarW - 0.04, 0.012]} />
+          <meshBasicMaterial color="#FFE9BE" toneMapped={false} />
+        </mesh>
+        {/* Slender mounting arms + wall escutcheon plates */}
         {([-1, 1] as const).map((side) => (
-          <mesh
-            key={`arm-${side}`}
-            position={[side * Math.min(outerW * 0.16, 0.22), -0.014, -0.024]}
-            rotation={[0.45, 0, 0]}
-          >
-            <cylinderGeometry args={[0.0028, 0.0028, 0.052, 8]} />
-            <meshStandardMaterial color="#9E7B46" roughness={0.4} metalness={0.72} />
-          </mesh>
+          <group key={`mount-${side}`} position={[side * armOffsetX, 0, 0]}>
+            <mesh position={[0, -0.014, -0.028]} rotation={[0.45, 0, 0]}>
+              <cylinderGeometry args={[0.0028, 0.0028, 0.06, 8]} />
+              <meshBasicMaterial color="#7C6342" toneMapped={false} />
+            </mesh>
+            <mesh position={[0, -0.026, -0.052]}>
+              <cylinderGeometry args={[0.014, 0.014, 0.008, 12]} />
+              <meshBasicMaterial color="#876C48" toneMapped={false} />
+            </mesh>
+          </group>
         ))}
       </group>
 
-      {/* 3D Stepped Museum Frame standing 0.06 m off wall:
-          Outer rail #5A361B, dark cove #3B2716, gilt slip #C49C72 */}
-      <mesh geometry={outerWalnutGeo}>
-        <meshStandardMaterial
-          map={goldMaps.albedoMap}
-          normalMap={goldMaps.normalMap}
-          color="#5A361B"
-          roughness={0.46}
-          metalness={0.18}
+      {/* Single continuous 45-degree mitered stepped antique bronze-walnut frame (image_ec6a71.png) */}
+      <mesh geometry={frameGeo}>
+        <shaderMaterial
+          uniforms={frameUniforms}
+          vertexShader={FRAME_VERT}
+          fragmentShader={FRAME_FRAG}
+          toneMapped={false}
         />
       </mesh>
 
-      {/* Top edge lit #8C673E along outer rail */}
-      <mesh position={[0, outerH * 0.5 - 0.004, 0.0605]}>
-        <planeGeometry args={[outerW - 0.01, 0.009]} />
-        <meshBasicMaterial color="#8C673E" toneMapped={false} />
-      </mesh>
-
-      {/* Dark stepped cove (#3B2716) */}
-      <mesh geometry={darkCoveGeo}>
-        <meshBasicMaterial color="#3B2716" toneMapped={false} />
-      </mesh>
-
-      {/* Inner gilt slip (#C49C72) */}
-      <mesh geometry={giltSlipGeo}>
-        <meshStandardMaterial
-          color="#C49C72"
-          roughness={0.32}
-          metalness={0.68}
-        />
-      </mesh>
-
-      {/* Faint gilt glint shifting with camera & traveling top edge in 400ms on hover */}
-      <mesh
-        position={[0, innerOpeningH * 0.5 + 0.007, 0.0525]}
-        ref={(m) => {
-          if (m && glintMatRef.current) glintMatRef.current.userData.mesh = m;
-        }}
-      >
-        <planeGeometry args={[0.16, 0.006]} />
+      {/* Top-edge warm gilt glint shifting with camera & sweeping in 400ms on hover */}
+      <mesh ref={glintMeshRef} position={[0, innerOpeningH * 0.5 + 0.005, 0.046]}>
+        <planeGeometry args={[0.16, 0.005]} />
         <meshBasicMaterial
           ref={glintMatRef}
-          color="#FFE2A8"
+          color="#FFE6B5"
           transparent
-          opacity={0.24}
+          opacity={0.22}
           depthWrite={false}
           toneMapped={false}
         />
       </mesh>
 
-      {/* Optional archival mat (#EFE3C8) ONLY for works on paper; oil paintings have no mat */}
+      {/* Archival mat ONLY for works on paper */}
       {hasMat && (
-        <mesh position={[0, 0, 0.039]}>
+        <mesh position={[0, 0, 0.035]}>
           <planeGeometry args={[innerOpeningW, innerOpeningH]} />
-          <meshBasicMaterial color="#EFE3C8" toneMapped={false} />
+          <meshBasicMaterial color="#E5D8BE" toneMapped={false} />
         </mesh>
       )}
 
-      {/* Canvas set back 0.02 m (at z = 0.040 m inside 0.060 m frame) */}
-      <mesh position={[0, 0, 0.040]}>
+      {/* Canvas set back inside the stepped frame */}
+      <mesh position={[0, 0, 0.036]}>
         <planeGeometry args={[artW, artH]} />
         {activeTex ? (
           <meshBasicMaterial
@@ -599,25 +659,37 @@ export const Artwork: React.FC<ArtworkProps> = ({
         )}
       </mesh>
 
-      {/* Inner rabbet shadow #2B1A0D (6-10 px top & left) proving 0.02 m canvas setback */}
-      <mesh position={[0, innerOpeningH * 0.5 - innerShadowBand * 0.5, 0.0408]}>
+      {/* Crisp inner rabbet shadow along top & left edges confirming physical setback */}
+      <mesh position={[0, innerOpeningH * 0.5 - innerShadowBand * 0.5, 0.037]}>
         <planeGeometry args={[innerOpeningW, innerShadowBand]} />
-        <meshBasicMaterial color="#2B1A0D" transparent opacity={0.78} depthWrite={false} />
+        <meshBasicMaterial color="#2B1D10" transparent opacity={0.68} depthWrite={false} />
       </mesh>
-      <mesh position={[-innerOpeningW * 0.5 + innerShadowBand * 0.5, 0, 0.0408]}>
+      <mesh position={[-innerOpeningW * 0.5 + innerShadowBand * 0.5, 0, 0.037]}>
         <planeGeometry args={[innerShadowBand, innerOpeningH]} />
-        <meshBasicMaterial color="#2B1A0D" transparent opacity={0.78} depthWrite={false} />
+        <meshBasicMaterial color="#2B1D10" transparent opacity={0.48} depthWrite={false} />
       </mesh>
 
-      {/* LABELS: Card #EFE3CC, text #3A2A1E, 13-14 px serif, lifts 4 px on hover */}
+      {/* Shared-baseline quiet warm parchment plaque (#D8CCB6) */}
       <group ref={cardGroupRef} position={[0, baseCardY, 0.012]}>
-        <mesh position={[0.006, -0.008, -0.001]}>
+        <mesh position={[0.008, -0.01, -0.002]}>
           <planeGeometry args={[cardWidth + 0.016, cardHeight + 0.016]} />
           <meshBasicMaterial
             ref={cardShadowMatRef}
-            color="#3B2716"
+            color="#584836"
             transparent
-            opacity={labelsVisible ? 0.22 : 0}
+            opacity={labelsVisible ? 0.20 : 0}
+            depthWrite={false}
+          />
+        </mesh>
+
+        {/* Subtle hairline border */}
+        <mesh position={[0, 0, -0.0005]}>
+          <planeGeometry args={[cardWidth + 0.008, cardHeight + 0.008]} />
+          <meshBasicMaterial
+            ref={cardBorderMatRef}
+            color="#B0A088"
+            transparent
+            opacity={labelsVisible ? 0.55 : 0}
             depthWrite={false}
           />
         </mesh>
@@ -626,7 +698,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
           <planeGeometry args={[cardWidth, cardHeight]} />
           <meshBasicMaterial
             ref={cardBgMatRef}
-            color="#EFE3CC"
+            color="#D8CCB6"
             transparent
             opacity={labelsVisible ? 0.96 : 0}
             depthWrite={false}
@@ -636,9 +708,9 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <Text
           ref={titleTextRef}
           font={SERIF_FONT_URL}
-          position={[0, 0.030, 0.003]}
-          fontSize={0.046}
-          color="#3A2A1E"
+          position={[0, 0.028, 0.003]}
+          fontSize={0.044}
+          color="#3A2E22"
           fillOpacity={labelsVisible ? 1 : 0}
           anchorX="center"
           anchorY="middle"
@@ -650,10 +722,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <Text
           ref={metaTextRef}
           font={SERIF_FONT_URL}
-          position={[0, -0.032, 0.003]}
-          fontSize={0.039}
-          color="#3A2A1E"
-          fillOpacity={labelsVisible ? 0.9 : 0}
+          position={[0, -0.03, 0.003]}
+          fontSize={0.037}
+          color="#594937"
+          fillOpacity={labelsVisible ? 0.88 : 0}
           anchorX="center"
           anchorY="middle"
           maxWidth={cardWidth - 0.08}

@@ -69,11 +69,22 @@ const WALL_VERT = `
   }
 `;
 
+// All color uniforms are THREE.Color (auto-converted sRGB -> linear),
+// encoded back to sRGB exactly once by #include <colorspace_fragment>.
 const WALL_FRAG = `
   precision highp float;
   varying vec2 vWallUv;
 
   uniform sampler2D uPlasterMap;
+  uniform vec3 uWallBase;
+  uniform vec3 uLitPool;
+  uniform vec3 uLampCore;
+  uniform vec3 uEdgeShadow;
+  uniform vec3 uDadoBase;
+  uniform vec3 uDadoPanel;
+  uniform vec3 uSkirtColor;
+  uniform vec3 uDarkestClamp;
+
   uniform float uScrollPhase;
   uniform float uArcAngle;
   uniform float uBayArc;
@@ -92,7 +103,7 @@ const WALL_FRAG = `
     float theta = (u - 0.5) * uArcAngle;
     float globalBay = (theta / uBayArc) + uScrollPhase;
 
-    // Discard wall inside doorway opening
+    // Keep doorway opening clear
     float d1 = abs(globalBay - uDoorway1);
     float d2 = abs(globalBay - uDoorway2);
     float nearestDoorDist = min(d1, d2);
@@ -100,87 +111,105 @@ const WALL_FRAG = `
       discard;
     }
 
-    // Subtle 1-2px mineral plaster grain (keeps eyedropper right on #B09070)
-    vec2 grainUv = vec2(globalBay * 6.0, v * 6.0);
+    // Fine isotropic mineral limestone grain (centered around linear #808080 ~ 0.216)
+    vec2 grainUv = vec2(globalBay * 4.8, v * 5.2);
     float grainSample = texture2D(uPlasterMap, grainUv).r;
-    float grainMod = 1.0 + (grainSample - 0.5) * 0.045;
-
-    // Exact specified WALL palette:
-    // Base #B09070, lit pool #C8A980 fading to base, edge vignette #7E6045
-    vec3 wallBase   = vec3(0.6902, 0.5647, 0.4392); // #B09070
-    vec3 litPoolCol = vec3(0.7843, 0.6627, 0.5020); // #C8A980
-    vec3 edgeVigCol = vec3(0.4941, 0.3765, 0.2706); // #7E6045
+    float grainMod = 1.0 + clamp((grainSample - 0.216) * 0.42, -0.045, 0.045);
 
     // Click lowers wall ambient by -25%
     float ambientScale = 1.0 - 0.25 * uInspectActive;
-    vec3 col = wallBase * ambientScale * grainMod;
+    vec3 col = uWallBase * ambientScale * grainMod;
 
-    // Soft picture-light cone around each of the 3 works per bay
+    // Gentle upper shadow meeting the crown cornice
+    float upperArchShadow = smoothstep(0.76, 0.99, v);
+    col = mix(col, uEdgeShadow * ambientScale, upperArchShadow * 0.46);
+
+    // Warm overhead light pools + crisp lamp scallops directly beneath each brass picture light
     float localBayTheta = mod(theta + uScrollPhase * uBayArc + uBayArc * 0.5, uBayArc) - uBayArc * 0.5;
+    float slotOffset = uBayArc * 0.323;
     float slots[3];
-    slots[0] = -0.160;
+    slots[0] = -slotOffset;
     slots[1] = 0.0;
-    slots[2] = 0.160;
+    slots[2] = slotOffset;
 
     float coneTotal = 0.0;
+    float scallopTotal = 0.0;
     if (nearestDoorDist > 0.48) {
+      float bayIndex = floor((theta + uScrollPhase * uBayArc + uBayArc * 0.5) / uBayArc);
       for (int i = 0; i < 3; i++) {
-        float halfW = (i == 1) ? 0.118 : 0.105;
+        float halfW = (i == 1) ? uBayArc * 0.22 : uBayArc * 0.195;
         float ex = (localBayTheta - slots[i]) / halfW;
-        float taper = mix(0.66, 1.15, smoothstep(0.86, 0.30, v));
-        float ey = (v - 0.54) / 0.31;
+        // Teardrop widening downward from the fixture at v ~ 0.72
+        float taper = mix(0.54, 1.22, smoothstep(0.78, 0.24, v));
+        float ey = (v - 0.52) / 0.29;
         float d = length(vec2(ex / taper, ey));
-        float baseCone = exp(-d * d * 2.15);
+        float baseCone = exp(-d * d * 2.1);
 
-        // Compute world angular distance from this slot to hovered / inspected work
-        float bayIndex = floor((theta + uScrollPhase * uBayArc + uBayArc * 0.5) / uBayArc);
+        // Tighter incandescent scallop pouring straight out beneath each picture light bar
+        float lampTopV = (i == 1) ? 0.730 : 0.712;
+        float dyLamp = lampTopV - v;
+        float sx = (localBayTheta - slots[i]) / ((i == 1) ? uBayArc * 0.088 : uBayArc * 0.076);
+        float spread = mix(0.65, 1.65, clamp(dyLamp / 0.16, 0.0, 1.0));
+        float lampMask = smoothstep(-0.008, 0.014, dyLamp) * exp(-max(0.0, dyLamp) * 9.5);
+        float scallop = exp(-(sx / spread) * (sx / spread) * 2.2) * lampMask;
+
         float slotWorldTheta = bayIndex * uBayArc + slots[i] - uScrollPhase * uBayArc;
+        float isHovered = 1.0 - smoothstep(0.02, 0.075, abs(slotWorldTheta - uHoverTheta));
+        float isInspected = 1.0 - smoothstep(0.02, 0.075, abs(slotWorldTheta - uInspectTheta));
 
-        float distToHover = abs(slotWorldTheta - uHoverTheta);
-        float isHoveredSlot = 1.0 - smoothstep(0.02, 0.08, distToHover);
-
-        float distToInspect = abs(slotWorldTheta - uInspectTheta);
-        float isInspectedSlot = 1.0 - smoothstep(0.02, 0.08, distToInspect);
-
-        // Hover: hovered cone +25%, neighbors -15%. Click: inspected cone +40%
-        float hoverMult = mix(1.0 - 0.15 * uHoverActive, 1.0 + 0.25 * uHoverActive, isHoveredSlot);
-        float inspectMult = mix(1.0 - 0.40 * uInspectActive, 1.0 + 0.40 * uInspectActive, isInspectedSlot);
+        float hoverMult = mix(1.0 - 0.15 * uHoverActive, 1.0 + 0.25 * uHoverActive, isHovered);
+        float inspectMult = mix(1.0 - 0.40 * uInspectActive, 1.0 + 0.40 * uInspectActive, isInspected);
 
         coneTotal = max(coneTotal, baseCone * hoverMult * inspectMult);
+        scallopTotal = max(scallopTotal, scallop * hoverMult * inspectMult);
       }
     }
 
-    col = mix(col, litPoolCol * grainMod, clamp(coneTotal, 0.0, 1.0));
+    col = mix(col, uLitPool * grainMod, clamp(coneTotal * 0.78, 0.0, 1.0));
+    col = mix(col, uLampCore * grainMod, clamp(scallopTotal * 0.56, 0.0, 0.72));
 
-    // Edge vignette (#7E6045)
-    float edgeDist = abs(u - 0.5) * 2.0;
-    float edgeFalloff = smoothstep(0.55, 1.06, edgeDist);
-    col = mix(col, edgeVigCol * ambientScale, edgeFalloff * 0.55);
+    // Soft side vignette calibrated to visible gallery bay width
+    float halfVisibleTheta = max(0.24, uBayArc * 0.62);
+    float edgeDist = abs(theta) / halfVisibleTheta;
+    float edgeFalloff = smoothstep(0.35, 1.05, edgeDist);
+    col = mix(col, uEdgeShadow * ambientScale, edgeFalloff * 0.44);
 
-    // Lower Wainscot Dado (#8A6A4C), Rail (#6B4C35) & Skirting (#5C3A24)
-    float dadoTopV = 0.205;
-    float skirtTopV = 0.042;
+    // Subtle crevice shadow cast along either side of each bay boundary pilaster
+    float edgeLocal = abs(localBayTheta);
+    float distToPillar = max(0.0, uBayArc * 0.5 - edgeLocal);
+    float pillarAO = exp(-distToPillar * 68.0) * 0.20;
+    col *= (1.0 - pillarAO);
+
+    // Compact low European dado (v < 0.088 ~ 0.345m)
+    float dadoTopV = 0.088;
+    float skirtTopV = 0.028;
 
     if (v < dadoTopV) {
       float subPanel = fract(globalBay * 3.0);
       float inX = smoothstep(0.08, 0.11, subPanel) * smoothstep(0.92, 0.89, subPanel);
-      float inY = smoothstep(0.060, 0.075, v) * smoothstep(0.184, 0.170, v);
+      float inY = smoothstep(0.036, 0.044, v) * smoothstep(0.078, 0.070, v);
       float panelInset = inX * inY;
 
-      vec3 dadoCol = vec3(0.5412, 0.4157, 0.2980);      // #8A6A4C
-      vec3 dadoPanelCol = vec3(0.5804, 0.4510, 0.3294); // subtle recessed panel sheen
-      col = mix(dadoCol, dadoPanelCol, panelInset) * ambientScale * grainMod;
-      col = mix(col, edgeVigCol * 0.85, edgeFalloff * 0.35);
+      col = mix(uDadoBase, uDadoPanel, panelInset) * ambientScale * grainMod;
+      float railAo = exp(-max(0.0, dadoTopV - v) * 165.0) * 0.22;
+      col *= (1.0 - railAo);
+      col = mix(col, uEdgeShadow * ambientScale, edgeFalloff * 0.30);
     }
 
-    // Skirting board (#5C3A24)
-    float onSkirt = smoothstep(skirtTopV + 0.003, skirtTopV - 0.003, v);
-    col = mix(col, vec3(0.3608, 0.2275, 0.1412) * ambientScale, onSkirt);
+    // Sandstone-umber skirting baseboard
+    float onSkirt = smoothstep(skirtTopV + 0.002, skirtTopV - 0.002, v);
+    col = mix(col, uSkirtColor * ambientScale, onSkirt);
 
-    // Enforce darkest allowed floor (#3B2716 = vec3(0.2314, 0.1529, 0.0863))
-    col = max(col, vec3(0.2314, 0.1529, 0.0863));
+    // Crevice shadow directly beneath crown cornice
+    float corniceAo = exp(-max(0.0, 0.955 - v) * 125.0) * step(v, 0.955) * 0.24;
+    col *= (1.0 - corniceAo);
 
-    gl_FragColor = vec4(col * uDoorwayShade, 1.0);
+    // Subtle darkening right under the dado rail shadow on the wall
+    float dadoTopShadow = exp(-max(0.0, v - dadoTopV) * 140.0) * step(dadoTopV, v) * 0.08;
+    col *= (1.0 - dadoTopShadow);
+
+    col = max(col * uDoorwayShade, uDarkestClamp);
+    gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -193,14 +222,16 @@ const FLOOR_VERT = `
   }
 `;
 
-/**
- * FLOOR: #845B38 base, #5C3A24 edges, #B07A45 reflection tint with 8% mirrored fade.
- */
+// Calm warm oak-sandstone floor (#6E5B46 base, #584836 edges, soft #A9957B mirrored fade)
 const FLOOR_FRAG = `
   precision highp float;
   varying vec3 vLocalPos;
 
   uniform sampler2D uFloorMap;
+  uniform vec3 uFloorBase;
+  uniform vec3 uFloorEdge;
+  uniform vec3 uReflTint;
+  uniform vec3 uDarkestClamp;
   uniform float uScrollPhase;
   uniform float uWallRadius;
   uniform float uBayArc;
@@ -208,40 +239,37 @@ const FLOOR_FRAG = `
   void main() {
     vec2 uv = vec2(vLocalPos.x * 0.42 + uScrollPhase * 1.1, vLocalPos.y * 0.42);
     vec3 texSample = texture2D(uFloorMap, uv).rgb;
+    float lum = dot(texSample, vec3(0.2126, 0.7152, 0.0722));
+    float plankMod = clamp(lum / 0.127, 0.86, 1.14);
 
-    vec3 floorBase  = vec3(0.5176, 0.3569, 0.2196); // #845B38
-    vec3 floorEdges = vec3(0.3608, 0.2275, 0.1412); // #5C3A24
-    vec3 reflTint   = vec3(0.6902, 0.4784, 0.2706); // #B07A45
-
-    vec3 col = mix(floorBase, texSample, 0.45);
+    vec3 col = uFloorBase * plankMod;
 
     float radialDist = length(vLocalPos.xy);
     float distFromWall = max(0.0, uWallRadius - radialDist);
-    float theta = atan(vLocalPos.x, -vLocalPos.y);
+    float theta = atan(vLocalPos.x, vLocalPos.y);
 
-    // 8% mirrored reflection tint (#B07A45) fading softly away from the wall & paintings
     float localBayTheta = mod(theta + uScrollPhase * uBayArc + uBayArc * 0.5, uBayArc) - uBayArc * 0.5;
+    float slotOffset = uBayArc * 0.323;
     float slots[3];
-    slots[0] = -0.160;
+    slots[0] = -slotOffset;
     slots[1] = 0.0;
-    slots[2] = 0.160;
+    slots[2] = slotOffset;
 
-    float mirrorBand = 0.0;
+    float reflBand = 0.0;
     for (int i = 0; i < 3; i++) {
-      float halfW = (i == 1) ? 0.085 : 0.075;
+      float halfW = (i == 1) ? uBayArc * 0.135 : uBayArc * 0.115;
       float dx = (localBayTheta - slots[i]) / halfW;
-      mirrorBand = max(mirrorBand, exp(-dx * dx * 1.8));
+      reflBand = max(reflBand, exp(-dx * dx * 1.9));
     }
-    float mirrorFade = exp(-distFromWall * 2.2) * (0.45 + 0.55 * mirrorBand);
-    col = mix(col, reflTint, 0.08 * mirrorFade);
 
-    // Edges (#5C3A24) along skirting seam and foreground edge
-    float edgeBand = (1.0 - smoothstep(0.0, 0.14, distFromWall)) + smoothstep(0.55, 1.45, distFromWall);
-    col = mix(col, floorEdges, clamp(edgeBand * 0.72, 0.0, 0.85));
+    float mirrorFade = smoothstep(0.04, 0.22, distFromWall) * exp(-max(0.0, distFromWall - 0.22) * 1.65);
+    col = mix(col, uReflTint, 0.24 * reflBand * mirrorFade);
 
-    // Enforce darkest allowed (#3B2716)
-    col = max(col, vec3(0.2314, 0.1529, 0.0863));
+    float wallContact = 1.0 - smoothstep(0.0, 0.16, distFromWall);
+    float foreFade = smoothstep(0.55, 2.0, distFromWall);
+    col = mix(col, uFloorEdge, clamp(wallContact * 0.55 + foreFade * 0.52, 0.0, 0.76));
 
+    col = max(col, uDarkestClamp);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -249,17 +277,16 @@ const FLOOR_FRAG = `
 
 export const CurvedWall: React.FC<CurvedWallProps> = ({
   wallRadius,
-  wallBayArc = 0.50,
+  wallBayArc = 0.44,
   springPosRef,
   hoveredAngleRef,
   inspectedAngleRef,
   doorwayLightDipRef,
-  doorwayGlobalWalls = [4, 9],
+  doorwayGlobalWalls = [],
 }) => {
   const ceilingGroupRef = useRef<THREE.Group>(null);
 
-  // Calibrated to camera z = 6.25, fov = 38° -> ~4% visible ceiling at top, ~7% visible floor at bottom
-  const wallHeight = 3.84;
+  const wallHeight = 3.92;
   const arcAngle = Math.PI * 0.68;
   const halfH = wallHeight * 0.5;
 
@@ -276,6 +303,14 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
   const wallUniforms = useMemo(
     () => ({
       uPlasterMap: { value: plasterMaps.albedoMap },
+      uWallBase: { value: new THREE.Color('#A3947E') },
+      uLitPool: { value: new THREE.Color('#C2B299') },
+      uLampCore: { value: new THREE.Color('#E3CFA9') },
+      uEdgeShadow: { value: new THREE.Color('#80725E') },
+      uDadoBase: { value: new THREE.Color('#8E7F6A') },
+      uDadoPanel: { value: new THREE.Color('#978872') },
+      uSkirtColor: { value: new THREE.Color('#615342') },
+      uDarkestClamp: { value: new THREE.Color('#473B2D') },
       uScrollPhase: { value: 0 },
       uArcAngle: { value: arcAngle },
       uBayArc: { value: wallBayArc },
@@ -284,21 +319,30 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
       uInspectTheta: { value: 0 },
       uInspectActive: { value: 0 },
       uDoorwayShade: { value: 1 },
-      uDoorway1: { value: doorwayGlobalWalls[0] ?? 4 },
-      uDoorway2: { value: doorwayGlobalWalls[1] ?? 9 },
+      uDoorway1: { value: -999 },
+      uDoorway2: { value: -999 },
     }),
-    [plasterMaps.albedoMap, arcAngle, wallBayArc, doorwayGlobalWalls]
+    [plasterMaps.albedoMap, arcAngle, wallBayArc]
   );
 
   const floorUniforms = useMemo(
     () => ({
       uFloorMap: { value: parquetMaps.albedoMap },
+      uFloorBase: { value: new THREE.Color('#6E5B46') },
+      uFloorEdge: { value: new THREE.Color('#584836') },
+      uReflTint: { value: new THREE.Color('#A9957B') },
+      uDarkestClamp: { value: new THREE.Color('#473B2D') },
       uScrollPhase: { value: 0 },
       uWallRadius: { value: wallRadius },
       uBayArc: { value: wallBayArc },
     }),
     [parquetMaps.albedoMap, wallRadius, wallBayArc]
   );
+
+  useEffect(() => {
+    wallUniforms.uDoorway1.value = doorwayGlobalWalls[0] ?? -999;
+    wallUniforms.uDoorway2.value = doorwayGlobalWalls[1] ?? -999;
+  }, [doorwayGlobalWalls, wallUniforms]);
 
   const {
     cylinderGeo,
@@ -323,31 +367,28 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     );
     mainWall.scale(-1, 1, 1);
 
-    // Crown cornice (#6B4C35)
     const crownCornice = buildSweptMouldingGeometry(wallRadius, arcAngle, [
       [0.0, halfH],
-      [0.11, halfH],
-      [0.11, halfH - 0.04],
-      [0.075, halfH - 0.06],
-      [0.075, halfH - 0.095],
-      [0.0, halfH - 0.115],
+      [0.12, halfH],
+      [0.12, halfH - 0.045],
+      [0.08, halfH - 0.065],
+      [0.08, halfH - 0.105],
+      [0.0, halfH - 0.125],
     ]);
 
-    // Warm cove light line (#FFE2A8) along upper wall-ceiling cove
     const coveGlowLine = buildSweptMouldingGeometry(wallRadius, arcAngle, [
-      [0.004, halfH - 0.125],
-      [0.022, halfH - 0.132],
-      [0.004, halfH - 0.140],
+      [0.004, halfH - 0.132],
+      [0.020, halfH - 0.139],
+      [0.004, halfH - 0.146],
     ]);
 
-    // Dado chair rail (#6B4C35)
-    const dadoY = -halfH + wallHeight * 0.205;
+    const dadoY = -halfH + wallHeight * 0.088;
     const chairRail = buildSweptMouldingGeometry(wallRadius, arcAngle, [
-      [0.0, dadoY + 0.026],
-      [0.042, dadoY + 0.020],
-      [0.052, dadoY],
-      [0.042, dadoY - 0.020],
-      [0.0, dadoY - 0.026],
+      [0.0, dadoY + 0.022],
+      [0.036, dadoY + 0.017],
+      [0.044, dadoY],
+      [0.036, dadoY - 0.017],
+      [0.0, dadoY - 0.022],
     ]);
 
     const innerR = Math.max(1, wallRadius - 7.5);
@@ -379,10 +420,10 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     };
   }, [wallRadius, wallHeight, arcAngle, halfH]);
 
-  // Ceiling coffers (#8B5E3C) and ribs (#4D3321)
-  const { cofferRibs, cofferPanels } = useMemo(() => {
+  const { cofferRibs, cofferPanels, pinLights } = useMemo(() => {
     const ribs: { theta: number }[] = [];
     const panels: { theta: number; radiusMid: number; arcW: number; radialD: number }[] = [];
+    const lights: { x: number; z: number }[] = [];
     const ribStep = wallBayArc / 3;
 
     for (let i = -8; i <= 8; i++) {
@@ -391,14 +432,19 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
         const midTheta = (i + 0.5) * ribStep;
         panels.push({
           theta: midTheta,
-          radiusMid: wallRadius - 0.85,
-          arcW: ribStep * (wallRadius - 0.85) - 0.16,
-          radialD: 1.25,
+          radiusMid: wallRadius - 0.9,
+          arcW: ribStep * (wallRadius - 0.9) - 0.14,
+          radialD: 1.35,
+        });
+        const lr = wallRadius - 0.72;
+        lights.push({
+          x: Math.sin(midTheta) * lr,
+          z: -Math.cos(midTheta) * lr,
         });
       }
     }
 
-    return { cofferRibs: ribs, cofferPanels: panels };
+    return { cofferRibs: ribs, cofferPanels: panels, pinLights: lights };
   }, [wallBayArc, wallRadius]);
 
   useFrame((_, delta) => {
@@ -417,9 +463,8 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     const dip = doorwayLightDipRef?.current ?? 0;
     wallUniforms.uDoorwayShade.value = 1 - Math.min(0.14, Math.max(0, dip));
 
-    // Smooth 180ms hover cone transition (+25% hovered, -15% neighbors)
     const hoverTheta = hoveredAngleRef.current;
-    const hoverAlpha = 1 - Math.exp(-dt * 18); // ~180ms settle
+    const hoverAlpha = 1 - Math.exp(-dt * 18);
     if (hoverTheta !== null) {
       wallUniforms.uHoverTheta.value = hoverTheta;
       wallUniforms.uHoverActive.value += (1 - wallUniforms.uHoverActive.value) * hoverAlpha;
@@ -427,7 +472,6 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
       wallUniforms.uHoverActive.value += (0 - wallUniforms.uHoverActive.value) * hoverAlpha;
     }
 
-    // Smooth click inspect cone (+40%) & wall ambient (-25%) transition
     const inspectTheta = inspectedAngleRef?.current ?? null;
     const inspectAlpha = 1 - Math.exp(-dt * 6.5);
     if (inspectTheta !== null) {
@@ -440,10 +484,9 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
     }
   });
 
-  // Positioned at y = 1.56 so top ceiling is ~4% of screen height and bottom floor is ~7%
   return (
-    <group position={[0, 1.56, wallRadius]}>
-      {/* WALL: #B09070 base, #C8A980 pools, #7E6045 vignette, #8A6A4C dado, #5C3A24 skirting */}
+    <group position={[0, 1.48, wallRadius]}>
+      {/* Main Mid-Light Sandstone Wall */}
       <mesh geometry={cylinderGeo}>
         <shaderMaterial
           uniforms={wallUniforms}
@@ -454,18 +497,18 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
         />
       </mesh>
 
-      {/* Crown Cornice (#6B4C35), Warm Cove Line (#FFE2A8) & Dado Chair Rail (#6B4C35) */}
+      {/* Sandstone Crown Cornice (#B2A38C), Soft Cove Line (#E6CFA8) & Dado Rail (#B2A38C) */}
       <mesh geometry={crownCorniceGeo}>
-        <meshBasicMaterial color="#6B4C35" toneMapped={false} />
+        <meshBasicMaterial color="#B2A38C" toneMapped={false} />
       </mesh>
       <mesh geometry={coveGlowLineGeo}>
-        <meshBasicMaterial color="#FFE2A8" toneMapped={false} />
+        <meshBasicMaterial color="#E6CFA8" toneMapped={false} />
       </mesh>
       <mesh geometry={chairRailGeo}>
-        <meshBasicMaterial color="#6B4C35" toneMapped={false} />
+        <meshBasicMaterial color="#B2A38C" toneMapped={false} />
       </mesh>
 
-      {/* CEILING (~4% screen height): #6B4A32 base, #8B5E3C coffers, #4D3321 ribs */}
+      {/* Calm Sandstone Coffered Ceiling (#786956 base, #8A7A65 coffers, #5E5040 ribs) */}
       <group ref={ceilingGroupRef}>
         {cofferRibs.map(({ theta }, idx) => {
           const midR = wallRadius - 2.2;
@@ -476,7 +519,7 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
               rotation={[0, -theta, 0]}
             >
               <boxGeometry args={[0.14, 0.045, 4.4]} />
-              <meshBasicMaterial color="#4D3321" toneMapped={false} />
+              <meshBasicMaterial color="#5E5040" toneMapped={false} />
             </mesh>
           );
         })}
@@ -492,17 +535,28 @@ export const CurvedWall: React.FC<CurvedWallProps> = ({
             rotation={[Math.PI / 2, 0, p.theta]}
           >
             <planeGeometry args={[p.arcW, p.radialD]} />
-            <meshBasicMaterial color="#8B5E3C" toneMapped={false} />
+            <meshBasicMaterial color="#8A7A65" toneMapped={false} />
+          </mesh>
+        ))}
+
+        {pinLights.map((pt, idx) => (
+          <mesh
+            key={`pin-light-${idx}`}
+            position={[pt.x, halfH + 0.003, pt.z]}
+            rotation={[Math.PI / 2, 0, 0]}
+          >
+            <circleGeometry args={[0.024, 18]} />
+            <meshBasicMaterial color="#E6CFA8" toneMapped={false} />
           </mesh>
         ))}
       </group>
 
-      <mesh position={[0, halfH + 0.005, 0]} rotation={[Math.PI / 2, 0, 0]}>
+      <mesh position={[0, halfH + 0.006, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <primitive object={ceilingBaseGeo} attach="geometry" />
-        <meshBasicMaterial color="#6B4A32" side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color="#786956" side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
 
-      {/* FLOOR (~7% screen height): #845B38 base, #5C3A24 edges, #B07A45 8% mirrored fade */}
+      {/* Restrained Warm Oak-Sandstone Floor (#6E5B46 base, #584836 edges) */}
       <mesh position={[0, -halfH - 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <primitive object={floorBaseGeo} attach="geometry" />
         <shaderMaterial

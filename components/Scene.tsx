@@ -95,7 +95,7 @@ export const Scene: React.FC = () => {
     'Gallery Motion & Curve',
     {
       wallRadius: { value: 15, min: 11, max: 24, step: 0.5 },
-      wallBayArc: { value: 0.50, min: 0.44, max: 0.66, step: 0.01 },
+      wallBayArc: { value: 0.44, min: 0.38, max: 0.62, step: 0.01 },
       smoothTime: { value: 0.30, min: 0.18, max: 0.55, step: 0.01 },
       maxWallsPerSec: { value: 2.2, min: 1.0, max: 2.8, step: 0.05 },
     }
@@ -530,7 +530,7 @@ const handleArtworkHoverEnd = useCallback(() => {
         if (inspectedWork) setInspectedWork(null);
   }}
 >
-  <color attach="background" args={['#3B2716']} />
+  <color attach="background" args={['#3D3224']} />
   <hemisphereLight args={['#FFE2A8', '#5C3A24', 1.15]} />
   <directionalLight position={[-2.4, 4.8, 4.5]} intensity={1.05} color="#FFE2A8" />
 
